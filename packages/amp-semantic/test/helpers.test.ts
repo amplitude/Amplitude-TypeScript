@@ -194,6 +194,15 @@ describe('shared privacy helpers', () => {
     expect(helpers.name(document.querySelector('input')!).name).toBe('Name');
     expect(helpers.name(document.querySelector('div')!).name).toBeNull();
   });
+  test('resolves clicks on wrapping and referenced labels to their controls', () => {
+    document.body.innerHTML =
+      '<form><label for="agree"><span>Agree</span></label><input id="agree" type="checkbox">' +
+      '<label><input type="radio"><span>Choice</span></label></form>';
+    const helpers = createHelpers(host({ defaultMaskLevel: 'light' }));
+    const labels = document.querySelectorAll('label');
+    expect(helpers.actionable(labels[0].querySelector('span')!)).toBe(labels[0].control);
+    expect(helpers.actionable(labels[1].querySelector('span')!)).toBe(labels[1].control);
+  });
   test('does not copy textarea contents through referenced or wrapping labels', () => {
     document.body.innerHTML =
       '<textarea id="secret">initial secret</textarea><button aria-labelledby="secret"></button><label>Notes<textarea>another secret</textarea></label>';

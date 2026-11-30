@@ -25,7 +25,7 @@ const samplingConfig = {
   sample_rate: 0.4,
   capture_enabled: true,
 };
-const privacyConfig: Required<PrivacyConfig> = {
+const privacyConfig: Required<Omit<PrivacyConfig, 'maskTextFn' | 'maskInputFn'>> = {
   defaultMaskLevel: 'medium',
   blockSelector: ['.anotherClassName'],
   maskSelector: [],
@@ -380,6 +380,21 @@ describe('SessionReplayJoinedConfigGenerator', () => {
             blockSelector: ['.className', '.anotherClassName'],
           },
         });
+      });
+
+      test('should preserve local maskTextFn and maskInputFn when joining remote privacy config', async () => {
+        const maskTextFn = jest.fn();
+        const maskInputFn = jest.fn();
+        const config = await privacySelectorTest(
+          { defaultMaskLevel: 'conservative' },
+          await createSessionReplayJoinedConfigGenerator('static_key', {
+            ...mockOptions,
+            privacyConfig: { maskTextFn, maskInputFn },
+          }),
+        );
+        expect(config.privacyConfig?.maskTextFn).toBe(maskTextFn);
+        expect(config.privacyConfig?.maskInputFn).toBe(maskInputFn);
+        expect(config.privacyConfig?.defaultMaskLevel).toBe('conservative');
       });
 
       test.each(['block', 'mask'])('should join %p selector from API', async (selectorType) => {
@@ -941,6 +956,24 @@ describe('SessionReplayJoinedConfigGenerator', () => {
         undefined,
         undefined,
       );
+    });
+
+    test('uses the shared HTTP client for the remote config request', async () => {
+      const httpClient = { send: jest.fn().mockResolvedValue({ status: 200 }) };
+      await createSessionReplayJoinedConfigGenerator('static_key', { ...mockOptions, httpClient });
+      const customFetch = MockedRemoteConfigClient.mock.calls[0][4] as core.RemoteConfigCustomFetch;
+      const request: core.RemoteConfigFetchRequest = {
+        url: 'https://example.com/config',
+        method: 'GET',
+        headers: {},
+        signal: new AbortController().signal,
+      };
+      await customFetch(request);
+      expect(httpClient.send).toHaveBeenCalledWith(request.url, {
+        method: 'GET',
+        headers: request.headers,
+        signal: request.signal,
+      });
     });
 
     test('should pass handleFetchConfig through to RemoteConfigClient as the custom transport', async () => {

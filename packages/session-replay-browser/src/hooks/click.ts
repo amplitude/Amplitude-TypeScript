@@ -87,9 +87,16 @@ export class ClickHandler {
   /** Reuse the finder result when heatmaps and semantics see the same native click. */
   getSelector(element: Element, options?: Partial<FinderOptions>): string | null {
     if (this.clickSelectors?.has(element)) return this.clickSelectors.get(element) ?? null;
-    const selector = finder(element, options);
-    this.clickSelectors?.set(element, selector);
-    return selector;
+    try {
+      const selector = finder(element, options);
+      this.clickSelectors?.set(element, selector);
+      return selector;
+    } catch (error) {
+      // Both heatmaps and semantics may ask for this selector during one click.
+      // Cache a failed search so the expensive finder is not retried.
+      this.clickSelectors?.set(element, null);
+      throw error;
+    }
   }
 
   createSharedHook(

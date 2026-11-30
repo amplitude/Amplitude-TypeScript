@@ -343,6 +343,12 @@ export function createHelpers(host: SemanticHost): SemanticHelpers {
       for (let depth = 0; current && depth < 12; depth++, current = current.parentElement) {
         const role = roleOf(current);
         if (INTERACTIVE.has(role)) return current;
+        // Clicking label text activates its associated control, even when the
+        // control is outside the label (for="...").
+        if (current.tagName === 'LABEL') {
+          const control = (current as HTMLLabelElement).control;
+          if (control) return control;
+        }
         if (fallback === element && role !== 'generic') fallback = current;
       }
       return fallback;
