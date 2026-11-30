@@ -71,6 +71,7 @@ describe('custom transport (handleSendEvents)', () => {
         expect.stringContaining('/sessions/v2/track'),
         expect.objectContaining({ method: 'POST', keepalive: true }),
       );
+      expect(httpClient.send.mock.calls[0][1]).not.toHaveProperty('url');
       const request = {
         url: 'https://example.com/config',
         method: 'GET' as const,
@@ -78,7 +79,11 @@ describe('custom transport (handleSendEvents)', () => {
         signal: new AbortController().signal,
       };
       await expect(config.handleFetchConfig?.(request)).resolves.toBe(httpClient.response);
-      expect(httpClient.send).toHaveBeenLastCalledWith(request.url, request);
+      expect(httpClient.send).toHaveBeenLastCalledWith(request.url, {
+        method: 'GET',
+        headers: request.headers,
+        signal: request.signal,
+      });
       expect(fetch).not.toHaveBeenCalled();
     });
 

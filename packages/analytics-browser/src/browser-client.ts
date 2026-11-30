@@ -232,8 +232,8 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
           serverZone,
           /* istanbul ignore next */ options.remoteConfig?.serverUrl,
           httpClient
-            ? ({ url, method, headers, signal }: RemoteConfigFetchRequest) => {
-                return httpClient.send(url, { method, headers, signal });
+            ? ({ url, ...options }: RemoteConfigFetchRequest) => {
+                return httpClient.send(url, options);
               }
             : undefined,
         );
