@@ -354,12 +354,38 @@ describe('SessionReplay', () => {
       }
     });
 
-    test('uses Date.now() when sessionId is undefined', async () => {
-      const before = Date.now();
+    test('leaves the start time unset when sessionId is undefined', async () => {
       await sessionReplay.init(apiKey, { ...mockOptions, sessionId: undefined }).promise;
+      expect(sessionReplay.sessionStartTime).toBeUndefined();
+    });
+
+    test('does not start the clock while the session is not recording (e.g. targeting not matched)', async () => {
+      jest.spyOn(sessionReplay, 'getShouldRecord').mockReturnValue(false);
+      await sessionReplay.init(apiKey, mockOptions).promise;
+      expect(sessionReplay.sessionStartTime).toBeUndefined();
+      expect(globalThis.localStorage.getItem(`AMP_SR_START_${apiKey.substring(0, 10)}_123`)).toBeNull();
+    });
+
+    test('starts the clock when the session first starts recording', async () => {
+      const shouldRecordSpy = jest.spyOn(sessionReplay, 'getShouldRecord').mockReturnValue(false);
+      await sessionReplay.init(apiKey, mockOptions).promise;
+      // e.g. targeted replay capture matches later in the session.
+      shouldRecordSpy.mockReturnValue(true);
+      const before = Date.now();
+      await sessionReplay.recordEvents();
       const after = Date.now();
       expect(sessionReplay.sessionStartTime).toBeGreaterThanOrEqual(before);
       expect(sessionReplay.sessionStartTime).toBeLessThanOrEqual(after);
+      const stored = globalThis.localStorage.getItem(`AMP_SR_START_${apiKey.substring(0, 10)}_123`);
+      expect(Number(stored)).toBe(sessionReplay.sessionStartTime);
+    });
+
+    test('keeps the original start time when recording restarts in the same session', async () => {
+      await sessionReplay.init(apiKey, mockOptions).promise;
+      const pinned = Date.now() - 10_000;
+      sessionReplay.sessionStartTime = pinned;
+      await sessionReplay.recordEvents();
+      expect(sessionReplay.sessionStartTime).toBe(pinned);
     });
   });
 
@@ -2345,6 +2371,35 @@ describe('SessionReplay', () => {
   });
 
   describe('setSessionId', () => {
+    test('should stop the previous recorder when the new session is not in sample', async () => {
+      // Session 123 is in sample, session 456 is not.
+      jest.spyOn(Sampling, 'isSessionInSample').mockImplementation((sessionId) => String(sessionId) === '123');
+      await sessionReplay.init(apiKey, { ...mockOptions, sampleRate: 0.5 }).promise;
+      await jest.runAllTimersAsync();
+
+      expect(sessionReplay.identifiers?.sessionId).toEqual(123);
+      expect(mockRecordFunction).toHaveBeenCalled();
+      const lastCall = mockRecordFunction.mock.results.length - 1;
+      const cancelRecording = mockRecordFunction.mock.results[lastCall].value as jest.Mock;
+      expect(sessionReplay.recordCancelCallback).toBe(cancelRecording);
+
+      if (!sessionReplay.joinedConfigGenerator || !sessionReplay.config) {
+        throw new Error('Init not called');
+      }
+      const config = sessionReplay.config;
+      jest
+        .spyOn(sessionReplay.joinedConfigGenerator, 'generateJoinedConfig')
+        .mockResolvedValue({ joinedConfig: config, localConfig: config, remoteConfig: undefined });
+
+      await sessionReplay.setSessionId(456).promise;
+      await jest.runAllTimersAsync();
+
+      expect(sessionReplay.identifiers?.sessionId).toEqual(456);
+      expect(sessionReplay.getShouldRecord()).toBe(false);
+      expect(cancelRecording).toHaveBeenCalled();
+      expect(sessionReplay.recordCancelCallback).toBeNull();
+    });
+
     test('should stop recording events for current session', async () => {
       await sessionReplay.init(apiKey, mockOptions).promise;
       const stopRecordingMock = jest.fn();
@@ -2601,6 +2656,21 @@ describe('SessionReplay', () => {
       expect(newStart).toBe(sessionReplay.sessionStartTime);
     });
 
+    test('does not start the new session clock until the new session records', async () => {
+      globalThis.localStorage.clear();
+      await sessionReplay.init(apiKey, mockOptions).promise;
+      const prevKey = `AMP_SR_START_${apiKey.substring(0, 10)}_123`;
+      const nextKey = `AMP_SR_START_${apiKey.substring(0, 10)}_456`;
+      // e.g. targeted replay capture: the new session hasn't matched yet.
+      jest.spyOn(sessionReplay, 'getShouldRecord').mockReturnValue(false);
+
+      await (sessionReplay as any).asyncSetSessionId(456, '9l8m7n');
+
+      expect(globalThis.localStorage.getItem(prevKey)).toBeNull();
+      expect(globalThis.localStorage.getItem(nextKey)).toBeNull();
+      expect(sessionReplay.sessionStartTime).toBeUndefined();
+    });
+
     test('preserves stored and in-memory start time when sessionId is unchanged', async () => {
       globalThis.localStorage.clear();
       await sessionReplay.init(apiKey, mockOptions).promise;
@@ -2790,6 +2860,72 @@ describe('SessionReplay', () => {
         expect.objectContaining({ sessionId: 456, suppressedSendCount: 0 }),
         false,
       );
+    });
+
+    describe('per-session send decision', () => {
+      const decide = (sessionId: string | number) =>
+        (sessionReplay as unknown as { getSendDecision: (id: string | number) => string }).getSendDecision(sessionId);
+      const setThreshold = (ms: number | undefined, elapsedMs: number) => {
+        if (!sessionReplay.config) throw new Error('init');
+        sessionReplay.config.minSessionDurationMs = ms;
+        sessionReplay.sessionStartTime = Date.now() - elapsedMs;
+      };
+
+      test('sends everything when no threshold is configured', async () => {
+        await sessionReplay.init(apiKey, mockOptions).promise;
+        setThreshold(undefined, 0);
+        expect(decide(123)).toBe('send');
+        expect(decide(999)).toBe('send');
+      });
+
+      test('holds the current session until it passes, then sends it', async () => {
+        await sessionReplay.init(apiKey, mockOptions).promise;
+        setThreshold(5000, 1000);
+        expect(decide(123)).toBe('hold');
+        expect(decide('123')).toBe('hold');
+        setThreshold(5000, 6000);
+        expect(decide(123)).toBe('send');
+      });
+
+      test('sends a session with no recorded verdict, including when there is no current session', async () => {
+        await sessionReplay.init(apiKey, mockOptions).promise;
+        setThreshold(5000, 1000);
+        expect(decide(999)).toBe('send');
+        sessionReplay.identifiers = undefined;
+        expect(decide(123)).toBe('send');
+      });
+
+      test('judges a previous session by the verdict recorded when it ended', async () => {
+        await sessionReplay.init(apiKey, mockOptions).promise;
+        if (!sessionReplay.eventsManager) throw new Error('init');
+        sessionReplay.eventsManager.sendCurrentSequenceEvents = jest.fn();
+        // Session 123 ends below the threshold.
+        setThreshold(5000, 1000);
+        await (sessionReplay as any).asyncSetSessionId(456, '9l8m7n');
+        // Session 456 passes before it ends.
+        setThreshold(5000, 6000);
+        await (sessionReplay as any).asyncSetSessionId(789, '9l8m7n');
+        setThreshold(5000, 0);
+        expect(decide(123)).toBe('drop');
+        expect(decide(456)).toBe('send');
+        // The new current session is still held, unaffected by either verdict.
+        expect(decide(789)).toBe('hold');
+      });
+
+      test('keeps only the most recent past-session verdicts', async () => {
+        await sessionReplay.init(apiKey, mockOptions).promise;
+        if (!sessionReplay.eventsManager) throw new Error('init');
+        sessionReplay.eventsManager.sendCurrentSequenceEvents = jest.fn();
+        // Eleven short sessions in a row; the first verdict (for 123) falls off the cap of 10.
+        for (let next = 1000; next <= 1010; next++) {
+          setThreshold(5000, 1000);
+          await (sessionReplay as any).asyncSetSessionId(next, '9l8m7n');
+        }
+        setThreshold(5000, 0);
+        expect(decide(123)).toBe('send');
+        expect(decide(1000)).toBe('drop');
+        expect(decide(1009)).toBe('drop');
+      });
     });
   });
 
@@ -3449,7 +3585,7 @@ describe('SessionReplay', () => {
       expect(() => sessionReplay.sendEvents()).not.toThrow();
       expect(sendEventsMock).not.toHaveBeenCalled();
     });
-    test('it should send if minSessionDurationMs is set but sessionStartTime is undefined', async () => {
+    test('it should not send if minSessionDurationMs is set and recording has not started', async () => {
       await sessionReplay.init(apiKey, mockOptions).promise;
       if (!sessionReplay.eventsManager || !sessionReplay.config) {
         throw new Error('Did not call init');
@@ -3459,7 +3595,10 @@ describe('SessionReplay', () => {
       sessionReplay.config.minSessionDurationMs = 5000;
       sessionReplay.sessionStartTime = undefined;
       sessionReplay.sendEvents();
-      expect(sendEventsMock).toHaveBeenCalled();
+      expect(sendEventsMock).not.toHaveBeenCalled();
+      expect(mockLoggerProvider.log).toHaveBeenCalledWith(
+        'Session 123 not sent: recording has not started, below minimum 5000ms.',
+      );
     });
     test('it should send if config is undefined', async () => {
       await sessionReplay.init(apiKey, mockOptions).promise;
@@ -3561,26 +3700,6 @@ describe('SessionReplay', () => {
       expect(addCustomSpy).toHaveBeenCalledWith(
         'replay-gate-decision',
         expect.objectContaining({ sessionId: 123 }),
-        false,
-      );
-    });
-    test('emits elapsedMs as undefined when sessionStartTime is missing at first send-after-pass', async () => {
-      await sessionReplay.init(apiKey, mockOptions).promise;
-      if (!sessionReplay.eventsManager || !sessionReplay.config) {
-        throw new Error('Did not call init');
-      }
-      sessionReplay.eventsManager.sendCurrentSequenceEvents = jest.fn();
-      const addCustomSpy = jest.spyOn(sessionReplay, 'addCustomRRWebEvent').mockResolvedValue(undefined);
-      sessionReplay.recordCancelCallback = jest.fn();
-      (sessionReplay as any).recordFunction = { addCustomEvent: jest.fn() };
-      sessionReplay.config.minSessionDurationMs = 5000;
-      // sessionStartTime undefined makes isBelowMinSessionDuration() return false, so the
-      // pass-path fires but elapsedMs can't be computed.
-      sessionReplay.sessionStartTime = undefined;
-      sessionReplay.sendEvents();
-      expect(addCustomSpy).toHaveBeenCalledWith(
-        'replay-gate-decision',
-        expect.objectContaining({ elapsedMs: undefined }),
         false,
       );
     });
@@ -5119,6 +5238,10 @@ describe('SessionReplay', () => {
       expect(plugins).toBeDefined();
       expect(plugins?.length).toBe(1); // URL tracking plugin is always present
       expect(plugins?.[0].name).toBe('amplitude/url-tracking@1');
+      // URL tracking is scoped to the recorder's window so same-origin iframes are ignored
+      expect(mockCreateUrlTrackingPlugin).toHaveBeenLastCalledWith(
+        expect.objectContaining({ trackingWindow: mockGlobalScope }),
+      );
     });
     test('enabled console logging', async () => {
       const loggingConfig: LoggingConfig = {
