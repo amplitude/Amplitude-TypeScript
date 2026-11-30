@@ -104,6 +104,8 @@ export class SessionReplayPlugin implements EnrichmentPlugin<BrowserClient, Brow
           maskSelector: this.options.privacyConfig?.maskSelector,
           unmaskSelector: this.options.privacyConfig?.unmaskSelector,
           defaultMaskLevel: this.options.privacyConfig?.defaultMaskLevel,
+          maskTextFn: this.options.privacyConfig?.maskTextFn,
+          maskInputFn: this.options.privacyConfig?.maskInputFn,
         },
         debugMode: this.options.debugMode,
         shouldInlineStylesheet: this.options.shouldInlineStylesheet,
@@ -126,6 +128,7 @@ export class SessionReplayPlugin implements EnrichmentPlugin<BrowserClient, Brow
         maxPersistedEventsSizeBytes: this.options.maxPersistedEventsSizeBytes,
         maxSingleEventSizeBytes: this.options.maxSingleEventSizeBytes,
         sendTimeoutMs: this.options.sendTimeoutMs,
+        httpClient: this.options.httpClient ?? config.httpClient,
         handleSendEvents: this.options.handleSendEvents,
         handleFetchConfig: this.options.handleFetchConfig,
       };
