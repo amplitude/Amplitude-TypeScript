@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Click cell test app</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 0; display: flex; min-height: 100vh; }
+      main { flex: 1; padding: 16px 24px; min-width: 0; overflow: auto; }
+      aside { width: 460px; border-left: 1px solid #ccc; padding: 12px 16px; background: #f6f7f9; overflow: auto; max-height: 100vh; position: sticky; top: 0; }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      h2 { font-size: 14px; margin: 16px 0 6px; }
+      code, pre { font: 12px/1.4 ui-monospace, monospace; }
+      pre { background: #fff; border: 1px solid #ddd; padding: 8px; margin: 4px 0; white-space: pre-wrap; word-break: break-all; }
+      table { border-collapse: collapse; width: 100%; background: #fff; }
+      td, th { border: 1px solid #ddd; padding: 3px 6px; text-align: left; font-size: 12px; }
+      #status { padding: 6px 8px; background: #e8f0fe; border: 1px solid #b6ccf5; border-radius: 4px; margin: 8px 0; }
+      #status.warn { background: #fff4e0; border-color: #f0c070; }
+      .targets { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+      .target { display: flex; align-items: center; justify-content: center; margin: 0; border: 2px solid #1a5; background: #e6f6ec; color: #063; text-decoration: none; cursor: pointer; font: 12px monospace; }
+      .target:hover { background: #cdeed9; }
+      #t-tiny { width: 24px; height: 24px; padding: 0; }
+      #t-small { width: 64px; height: 64px; }
+      #t-button { width: 100px; height: 40px; }
+      #t-medium { width: 300px; height: 200px; }
+      #t-wide { width: 100%; max-width: 900px; height: 30px; }
+      #t-tall { width: 40px; height: 360px; }
+      #t-large { width: 700px; height: 400px; }
+      #t-nested { width: 400px; height: 220px; border-color: #a51; background: #f8eee4; display: block; padding: 8px; }
+      #t-nested span { display: block; width: 120px; height: 60px; margin: 8px; background: #fff; border: 1px dashed #a51; }
+      #events { margin-top: 8px; }
+      .ev { margin-bottom: 8px; }
+      .ev h3 { margin: 0; font-size: 12px; }
+      .cell td:first-child { font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Click cell test app</h1>
+      <div id="status">Starting...</div>
+      <p>Click the elements below with the mouse. Each click sends <code>[Amplitude] Element Clicked</code>; the right panel shows the payload and the click cell properties. Pressing Enter on a focused element is a keyboard click and carries no click cell.</p>
+      <div id="config-summary"></div>
+
+      <h2>Click targets (CSS size in the label)</h2>
+      <div class="targets">
+        <button id="t-tiny" class="target" title="24x24">24</button>
+        <button id="t-small" class="target">64x64</button>
+        <button id="t-button" class="target">100x40</button>
+        <a id="t-medium" class="target" href="#medium">300x200 link</a>
+        <button id="t-tall" class="target">40x360</button>
+      </div>
+      <div class="targets" style="margin-top: 16px">
+        <button id="t-wide" class="target">full width up to 900x30</button>
+      </div>
+      <div class="targets" style="margin-top: 16px">
+        <a id="t-large" class="target" href="#large">700x400 link</a>
+      </div>
+      <div class="targets" style="margin-top: 16px">
+        <a id="t-nested" class="target" href="#nested">400x220 link containing a 120x60 child (click the child or the margin)<span>child 120x60</span></a>
+      </div>
+    </main>
+    <aside>
+      <h2 style="margin-top: 0">Outgoing events</h2>
+      <button id="clear" type="button">Clear</button>
+      <div id="events"></div>
+    </aside>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
