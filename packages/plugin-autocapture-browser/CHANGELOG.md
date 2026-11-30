@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.31.7-video-analytics-13.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-autocapture-browser@1.31.6...@amplitude/plugin-autocapture-browser@1.31.7-video-analytics-13.0) (2026-11-30)
+
+**Note:** Version bump only for package @amplitude/plugin-autocapture-browser
+
+
+
+
+
 ## [1.31.6](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-autocapture-browser@1.31.5...@amplitude/plugin-autocapture-browser@1.31.6) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/plugin-autocapture-browser

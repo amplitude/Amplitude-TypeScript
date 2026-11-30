@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.39.0-video-analytics-13.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-browser@1.38.2...@amplitude/plugin-session-replay-browser@1.39.0-video-analytics-13.0) (2026-11-30)
+
+
+### Features
+
+* **browser:** support shared custom HTTP clients ([#2207](https://github.com/amplitude/Amplitude-TypeScript/issues/2207)) ([3b775b3](https://github.com/amplitude/Amplitude-TypeScript/commit/3b775b3bc246ca32db8cd3dfa30d46fb16863110))
+
+
+
+
+
 ## [1.38.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-browser@1.38.1...@amplitude/plugin-session-replay-browser@1.38.2) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/plugin-session-replay-browser

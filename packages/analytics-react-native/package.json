@@ -1,6 +1,6 @@
 {
   "name": "@amplitude/analytics-react-native",
-  "version": "1.14.1",
+  "version": "1.15.0-video-analytics-13.0",
   "description": "Official React Native SDK",
   "keywords": [
     "analytics",

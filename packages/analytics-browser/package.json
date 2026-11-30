@@ -1,6 +1,6 @@
 {
   "name": "@amplitude/analytics-browser",
-  "version": "2.50.1",
+  "version": "2.51.0-video-analytics-13.0",
   "description": "Official Amplitude SDK for Web",
   "keywords": [
     "analytics",
