@@ -191,7 +191,11 @@ describe('browser-client', () => {
         signal: new AbortController().signal,
       };
       await customFetch(request);
-      expect(httpClient.send).toHaveBeenLastCalledWith(request);
+      expect(httpClient.send).toHaveBeenLastCalledWith('https://example.com/config', {
+        method: 'GET',
+        headers: {},
+        signal: request.signal,
+      });
       await (client.config.diagnosticsClient as DiagnosticsClient).fetch({
         tags: {},
         histogram: {},
@@ -199,14 +203,14 @@ describe('browser-client', () => {
         events: [],
       });
       expect(httpClient.send).toHaveBeenLastCalledWith(
+        expect.stringContaining('diagnostics.'),
         expect.objectContaining({
-          url: expect.stringContaining('diagnostics.'),
           method: 'POST',
         }),
       );
       client.setTransport('beacon');
       await client.config.transportProvider.send('https://example.com/events', { api_key: apiKey, events: [] });
-      expect(httpClient.send).toHaveBeenLastCalledWith(expect.objectContaining({ url: 'https://example.com/events' }));
+      expect(httpClient.send).toHaveBeenLastCalledWith('https://example.com/events', expect.anything());
     });
 
     test('should pass remoteConfig.serverUrl to RemoteConfigClient when provided', async () => {

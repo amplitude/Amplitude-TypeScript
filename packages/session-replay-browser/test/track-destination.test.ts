@@ -1,9 +1,8 @@
 import * as AnalyticsCore from '@amplitude/analytics-core';
 import { ILogger, ServerZone } from '@amplitude/analytics-core';
 import { SessionReplayDestinationContext } from 'src/typings/session-replay';
-import { MERGE_AFTER_THROTTLE_SOFT_CAP } from '../src/constants';
+import { MERGE_AFTER_THROTTLE_SOFT_CAP, SEND_TIMEOUT_MS } from '../src/constants';
 import { SessionReplayTrackDestination } from '../src/track-destination';
-import { SEND_TIMEOUT_MS } from '../src/constants';
 import { VERSION } from '../src/version';
 
 type MockedLogger = jest.Mocked<ILogger>;
