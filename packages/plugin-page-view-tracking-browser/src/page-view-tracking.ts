@@ -32,6 +32,7 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
   const globalScope = getGlobalScope();
   let loggerProvider: ILogger | undefined = undefined;
   let isTracking = false;
+  let isServerEnvironment = false;
   let localConfig: BrowserConfig;
   let sessionStorage: BrowserStorage<PageViewSessionStorage> | undefined;
   const { trackOn, trackHistoryChanges, eventType = defaultPageViewEvent } = options;
@@ -121,9 +122,9 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
       loggerProvider.log('Installing @amplitude/plugin-page-view-tracking-browser');
 
       // Page views require browser location and history; never emit an empty SSR event.
+      isServerEnvironment = typeof document === 'undefined' || typeof location === 'undefined';
       if (
-        typeof document === 'undefined' ||
-        typeof location === 'undefined' ||
+        isServerEnvironment ||
         !globalScope?.history ||
         typeof globalScope.addEventListener !== 'function'
       ) {
@@ -179,6 +180,10 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
     },
 
     execute: async (event: Event) => {
+      if (isServerEnvironment) {
+        return event;
+      }
+
       if (trackOn === 'attribution' && isCampaignEvent(event)) {
         /* istanbul ignore next */ // loggerProvider should be defined by the time execute is invoked
         loggerProvider?.log('Enriching campaign event to page view event with campaign parameters');
