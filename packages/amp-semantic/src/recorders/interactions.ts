@@ -126,6 +126,7 @@ export const interactionsRecorder: SemanticRecorder = {
     let active = true;
     const lastFields = new WeakMap<Element, { payload: string; timestamp: number }>();
     const invalidForms = new Map<HTMLFormElement, Set<Element>>();
+    const submitIntents = new Set<HTMLFormElement>();
     const pendingSubmits = new Map<Event, { timer: number; emit: () => void }>();
     let invalidTimer: number | undefined;
 
@@ -292,12 +293,40 @@ export const interactionsRecorder: SemanticRecorder = {
       pending.emit();
     };
 
+    const markSubmitIntent = (form: HTMLFormElement | null) => {
+      if (!form || helpers.blocked(form) || submitIntents.has(form)) return;
+      submitIntents.add(form);
+      // Constraint validation for a native submit happens in the same task.
+      defer(() => submitIntents.delete(form));
+    };
+
+    const submitClick = (event: Event) => {
+      const target = eventElement(event);
+      const control = target?.closest('button,input[type="submit"],input[type="image"]') as
+        | HTMLButtonElement
+        | HTMLInputElement
+        | null;
+      if (control && (control.tagName !== 'BUTTON' || control.type === 'submit')) markSubmitIntent(control.form);
+    };
+
+    const submitKey = (event: Event) => {
+      const keyEvent = event as KeyboardEvent;
+      const target = eventElement(event);
+      if (keyEvent.key === 'Enter' && target?.tagName === 'INPUT') {
+        const input = target as HTMLInputElement;
+        if (!['button', 'checkbox', 'file', 'hidden', 'image', 'radio', 'reset', 'submit'].includes(input.type))
+          markSubmitIntent(input.form);
+      }
+    };
+
     const invalid = (event: Event) => {
       if (!scoped.enabled('submit')) return;
       const element = eventElement(event);
       if (!element || !isFormControl(element)) return;
       const form = element.form;
-      if (!form || helpers.blocked(form)) return;
+      // checkValidity()/reportValidity() also dispatch invalid. Only a recent
+      // user submit activation makes this a blocked submit attempt.
+      if (!form || !submitIntents.has(form) || helpers.blocked(form)) return;
       let fields = invalidForms.get(form);
       if (!fields) {
         fields = new Set();
@@ -330,8 +359,12 @@ export const interactionsRecorder: SemanticRecorder = {
     };
 
     if (scoped.enabled('click')) {
-      if (host.externalClicks) cleanups.push(scoped.on('click', click));
-      else listen('click', (event) => click(event as MouseEvent));
+      const sharedClick = (event: MouseEvent) => {
+        if (scoped.enabled('submit')) submitClick(event);
+        click(event);
+      };
+      if (host.externalClicks) cleanups.push(scoped.on('click', sharedClick));
+      else listen('click', (event) => sharedClick(event as MouseEvent));
       if (!(host.externalAuxClicks ?? host.externalClicks)) listen('auxclick', (event) => click(event as MouseEvent));
     }
     if (scoped.enabled('field')) {
@@ -339,6 +372,8 @@ export const interactionsRecorder: SemanticRecorder = {
       listen('focusout', field);
     }
     if (scoped.enabled('submit')) {
+      if (!scoped.enabled('click')) listen('click', submitClick);
+      listen('keydown', submitKey);
       listen('submit', submit);
       host.window.addEventListener('submit', flushSubmit);
       cleanups.push(() => host.window.removeEventListener('submit', flushSubmit));
@@ -356,6 +391,7 @@ export const interactionsRecorder: SemanticRecorder = {
       timers.clear();
       pendingSubmits.clear();
       invalidForms.clear();
+      submitIntents.clear();
     };
   },
 };

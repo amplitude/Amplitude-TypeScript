@@ -81,6 +81,20 @@ describe('click', () => {
       expect(Object.keys(data).sort()).toEqual(['id', 'type', 'x', 'y']);
     });
 
+    test('does not repeat a finder failure for the semantic consumer of the same click', () => {
+      const handler = new ClickHandler(mockLoggerProvider);
+      const element = document.createElement('button');
+      mockFinder.mockImplementation(() => {
+        throw new Error('finder timeout');
+      });
+      const hook = handler.createSharedHook(
+        () => expect(() => handler.getSelector(element)).toThrow('finder timeout'),
+        () => expect(handler.getSelector(element)).toBeNull(),
+      );
+      hook({ id: 1, type: MouseInteractions.Click }, new MouseEvent('click'));
+      expect(mockFinder).toHaveBeenCalledTimes(1);
+    });
+
     test('isolates consumer failures and ignores non-click or missing native events', () => {
       const handler = new ClickHandler(mockLoggerProvider);
       const semantic = jest.fn(() => {

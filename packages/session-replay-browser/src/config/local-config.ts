@@ -167,8 +167,13 @@ export class SessionReplayLocalConfig extends Config implements ISessionReplayLo
         maxIntervalMs: DEFAULT_FLUSH_MAX_INTERVAL_MS,
       };
     }
-    this.handleSendEvents = options.handleSendEvents;
-    this.handleFetchConfig = options.handleFetchConfig;
+    const httpClient = options.httpClient;
+    this.handleSendEvents =
+      options.handleSendEvents ??
+      (httpClient ? ({ url, ...requestOptions }) => httpClient.send(url, requestOptions) : undefined);
+    this.handleFetchConfig =
+      options.handleFetchConfig ??
+      (httpClient ? ({ url, ...requestOptions }) => httpClient.send(url, requestOptions) : undefined);
   }
 }
 

@@ -102,6 +102,10 @@ function dispatch(element: Element, type: string) {
   element.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
 }
 
+function enterToSubmit(input: Element) {
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+}
+
 describe('interactions recorder', () => {
   let cleanup: (() => void) | undefined;
   test('skips selector, heading, name and field payload work after capacity is exhausted', () => {
@@ -565,13 +569,16 @@ describe('interactions recorder', () => {
     expect(h.emitted).toHaveLength(1);
   });
 
-  it('batches invalid fields per form, caps at ten and never reads validationMessage', () => {
+  it('batches invalid fields from submit attempts per form and caps at ten', () => {
     document.body.innerHTML =
       '<form aria-label="First">' +
       '<input type="email" required>'.repeat(12) +
       '</form><form aria-label="Second"><input required></form>';
     const h = harness();
     cleanup = h.start();
+    for (const form of Array.from(document.querySelectorAll('form'))) {
+      form.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+    }
     for (const input of Array.from(document.querySelectorAll('input'))) {
       Object.defineProperty(input, 'validationMessage', {
         get: () => {
@@ -585,6 +592,30 @@ describe('interactions recorder', () => {
     expect((h.emitted[0].payload as SemanticPayloads['submit']).invalid_fields).toHaveLength(10);
     expect(h.emitted[0].payload).toMatchObject({ valid: false, prevented: true });
     expect((h.emitted[1].payload as SemanticPayloads['submit']).invalid_fields).toHaveLength(1);
+  });
+
+  it('does not classify standalone validation as a submit', () => {
+    document.body.innerHTML = '<form><input required></form>';
+    const h = harness();
+    cleanup = h.start();
+    document.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    (document.querySelector('form') as HTMLFormElement).checkValidity();
+    jest.runOnlyPendingTimers();
+    expect(h.emitted).toHaveLength(0);
+  });
+
+  it('captures a blocked submit after clicking a submit button with click capture disabled', () => {
+    document.body.innerHTML = '<form><input required><button>Save</button></form>';
+    const h = harness({}, ['click']);
+    cleanup = h.start();
+    const button = document.querySelector('button')!;
+    button.addEventListener('click', (event) => event.preventDefault());
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    dispatch(document.querySelector('input')!, 'invalid');
+    jest.runOnlyPendingTimers();
+    expect(h.emitted).toHaveLength(1);
+    expect(h.emitted[0]).toMatchObject({ family: 'submit', payload: { valid: false, prevented: true } });
   });
 
   it('honors attribute masking for stable keys and avoids generated IDs', () => {
@@ -636,7 +667,9 @@ describe('interactions recorder', () => {
     document.body.innerHTML = '<form><input required></form><button>Click</button>';
     const h = harness();
     cleanup = h.start();
-    dispatch(document.querySelector('input') as Element, 'invalid');
+    const input = document.querySelector('input') as Element;
+    enterToSubmit(input);
+    dispatch(input, 'invalid');
     cleanup();
     jest.runOnlyPendingTimers();
     dispatch(document.querySelector('input') as Element, 'change');
@@ -760,6 +793,7 @@ describe('interactions recorder', () => {
     const input = form.querySelector('input')!;
     form.addEventListener('submit', (event) => event.stopPropagation());
     dispatch(form, 'submit');
+    enterToSubmit(input);
     dispatch(input, 'invalid');
     h.context.enabled = () => false;
     jest.runOnlyPendingTimers();
@@ -772,10 +806,12 @@ describe('interactions recorder', () => {
     document.body.innerHTML = '<form><input required></form>';
     const form = document.querySelector('form')!;
     const input = form.querySelector('input')!;
+    enterToSubmit(input);
     dispatch(input, 'invalid');
     form.className = 'amp-block';
     jest.runOnlyPendingTimers();
     form.className = '';
+    enterToSubmit(input);
     dispatch(input, 'invalid');
     h.context.canEmit = () => false;
     jest.runOnlyPendingTimers();
