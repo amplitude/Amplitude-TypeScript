@@ -76,6 +76,40 @@ describe('replay-driven feedback', () => {
     cleanup();
   });
 
+  test('does not throttle a notice whose emit failed', () => {
+    const { replay, emit, cleanup } = setup();
+    emit.mockReturnValueOnce(false);
+    document.body.innerHTML = '<div role="status">First</div>';
+    const notice = document.body.firstElementChild!;
+    replay.add(notice);
+    flush();
+    notice.textContent = 'Second';
+    replay.text(notice.firstChild!);
+    flush();
+    expect(emit).toHaveBeenCalledTimes(2);
+    expect(emit).toHaveBeenLastCalledWith('notice', expect.objectContaining({ text: 'Second' }));
+    cleanup();
+  });
+
+  test('does not treat a failed dialog emit as an observed transition', () => {
+    document.body.innerHTML = '<dialog></dialog>';
+    const { replay, emit, cleanup } = setup();
+    const dialog = document.querySelector('dialog')!;
+    emit.mockReturnValueOnce(false);
+    dialog.setAttribute('open', '');
+    replay.attrs(dialog, 'open');
+    flush();
+    dialog.removeAttribute('open');
+    replay.attrs(dialog, 'open');
+    flush();
+    dialog.setAttribute('open', '');
+    replay.attrs(dialog, 'open');
+    flush();
+    expect(emit).toHaveBeenCalledTimes(2);
+    expect(emit).toHaveBeenLastCalledWith('dialog', expect.objectContaining({ state: 'open' }));
+    cleanup();
+  });
+
   test('seeds existing dialogs silently and closes them after mirror removal with stable identity', () => {
     document.body.innerHTML = '<section><dialog open aria-label="Existing"></dialog></section>';
     const { replay, emit, cleanup } = setup();

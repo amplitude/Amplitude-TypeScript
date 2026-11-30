@@ -128,7 +128,7 @@ export const feedbackRecorder: SemanticRecorder = {
       if (text !== null && !text.trim()) return;
       const role = element.getAttribute('role');
       const container = helpers.container(element);
-      context.emit('notice', {
+      const emitted = context.emit('notice', {
         id: helpers.id(element),
         role: role === 'alert' || role === 'status' || role === 'log' ? role : 'live',
         text,
@@ -136,7 +136,7 @@ export const feedbackRecorder: SemanticRecorder = {
         region: container ? { role: container.role, name: container.name } : null,
         cause_click_ts: cause(),
       });
-      lastNotices.set(element, context.now());
+      if (emitted) lastNotices.set(element, context.now());
     };
     const readDialog = (element: Element): DialogState => {
       const previous = dialogStates.get(element);
@@ -240,10 +240,10 @@ export const feedbackRecorder: SemanticRecorder = {
       const open = isOpen(element);
       if (previous?.open === open || (!previous && !open)) return;
       const current = readDialog(element);
+      if (!context.emit('dialog', current.payload)) return;
       dialogStates.set(element, current);
       if (open) openDialogs.add(element);
       else openDialogs.delete(element);
-      context.emit('dialog', current.payload);
       if (!element.isConnected) trackedDialogs.delete(element);
     };
     const flush = () => {
