@@ -3,6 +3,54 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.2.9](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.2.8...@amplitude/unified@1.2.9) (2026-11-25)
+
+**Note:** Version bump only for package @amplitude/unified
+
+
+
+
+
+## [1.2.8](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.2.7...@amplitude/unified@1.2.8) (2026-11-25)
+
+**Note:** Version bump only for package @amplitude/unified
+
+
+
+
+
+## [1.2.7](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.2.6...@amplitude/unified@1.2.7) (2026-11-25)
+
+**Note:** Version bump only for package @amplitude/unified
+
+
+
+
+
+## [1.2.6](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.2.5...@amplitude/unified@1.2.6) (2026-11-24)
+
+**Note:** Version bump only for package @amplitude/unified
+
+
+
+
+
+## [1.2.5](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.2.4...@amplitude/unified@1.2.5) (2026-11-23)
+
+**Note:** Version bump only for package @amplitude/unified
+
+
+
+
+
+## [1.2.4](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.2.3...@amplitude/unified@1.2.4) (2026-11-19)
+
+**Note:** Version bump only for package @amplitude/unified
+
+
+
+
+
 ## [1.2.3](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.2.2...@amplitude/unified@1.2.3) (2026-11-16)
 
 **Note:** Version bump only for package @amplitude/unified

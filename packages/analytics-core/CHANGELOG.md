@@ -3,6 +3,46 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [2.63.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.63.0...@amplitude/analytics-core@2.63.1) (2026-11-25)
+
+
+### Bug Fixes
+
+* **analytics-core:** save the restored event queue once ([#2158](https://github.com/amplitude/Amplitude-TypeScript/issues/2158)) ([c29b8d7](https://github.com/amplitude/Amplitude-TypeScript/commit/c29b8d7aa1b7ed44f50bf9e1d867fc6ea483a4fb))
+
+
+
+
+
+# [2.63.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.62.2...@amplitude/analytics-core@2.63.0) (2026-11-23)
+
+
+### Bug Fixes
+
+* **analytics-core:** decode form query parameters without truncation ([#2189](https://github.com/amplitude/Amplitude-TypeScript/issues/2189)) ([ae35aec](https://github.com/amplitude/Amplitude-TypeScript/commit/ae35aecfa78a9d662f3e5e671797b6a4f5bb84d1))
+
+
+### Features
+
+* **analytics-browser:** remove custom enrichment plugin ([#2190](https://github.com/amplitude/Amplitude-TypeScript/issues/2190)) ([d656d16](https://github.com/amplitude/Amplitude-TypeScript/commit/d656d16bea9aba05a7266f76b12fc6c15ca052d7))
+* **analytics-react-native:** support Dead Clicks in react native ([#2132](https://github.com/amplitude/Amplitude-TypeScript/issues/2132)) ([b94a033](https://github.com/amplitude/Amplitude-TypeScript/commit/b94a0333beda4bf5fe87ff286e01fb962fe8aa82))
+
+
+
+
+
+## [2.62.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.62.1...@amplitude/analytics-core@2.62.2) (2026-11-19)
+
+
+### Bug Fixes
+
+* **analytics-core:** save the event queue once when restoring unsent events ([#2136](https://github.com/amplitude/Amplitude-TypeScript/issues/2136)) ([2a3b980](https://github.com/amplitude/Amplitude-TypeScript/commit/2a3b9800bf79061f1cb8f9fe3ef323b31d7a27ba))
+* **autocapture:** mask sensitive strings before truncating ([#2171](https://github.com/amplitude/Amplitude-TypeScript/issues/2171)) ([e7f0905](https://github.com/amplitude/Amplitude-TypeScript/commit/e7f0905092ac9bf28f13f9e1b1fc204f8b84ff35))
+
+
+
+
+
 ## [2.62.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.62.0...@amplitude/analytics-core@2.62.1) (2026-11-06)
 
 **Note:** Version bump only for package @amplitude/analytics-core
