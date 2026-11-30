@@ -686,6 +686,35 @@ describe('pageViewTrackingPlugin', () => {
   });
 
   describe('execute', () => {
+    test('does not convert attribution events into page views during SSR', async () => {
+      const originalDocument = Object.getOwnPropertyDescriptor(global, 'document');
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      const amplitude = createMockBrowserClient();
+
+      Object.defineProperty(global, 'document', { configurable: true, value: undefined });
+      getScope.mockReturnValue(undefined);
+
+      try {
+        const plugin = pageViewTrackingPlugin({ trackOn: 'attribution' });
+        await expect(plugin.setup?.(mockConfig, amplitude)).resolves.toBeUndefined();
+        const event = {
+          event_type: '$identify',
+          user_properties: { $set: { utm_source: 'test' }, $unset: { utm_medium: '-' } },
+        };
+        const result = await plugin.execute?.(event);
+        expect(result).toBe(event);
+        expect(result?.event_type).toBe('$identify');
+        expect(mockConfig.pageCounter).toBe(0);
+        expect(amplitude.track).not.toHaveBeenCalled();
+      } finally {
+        if (originalDocument) {
+          Object.defineProperty(global, 'document', originalDocument);
+        }
+        getScope.mockImplementation(originalImplementation);
+      }
+    });
+
     test('should track page view on attribution', async () => {
       const amplitude = createMockBrowserClient();
       const plugin = pageViewTrackingPlugin({
