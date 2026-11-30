@@ -132,6 +132,21 @@ describe('pageViewTrackingPlugin', () => {
   });
 
   describe('setup', () => {
+    test('does not emit a page view when browser navigation APIs are unavailable', async () => {
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      getScope.mockReturnValue(undefined);
+
+      try {
+        const amplitude = createMockBrowserClient();
+        const plugin = pageViewTrackingPlugin();
+        await expect(plugin.setup?.(mockConfig, amplitude)).resolves.toBeUndefined();
+        expect(amplitude.track).not.toHaveBeenCalled();
+      } finally {
+        getScope.mockImplementation(originalImplementation);
+      }
+    });
+
     test.each([
       { trackHistoryChanges: undefined },
       { trackHistoryChanges: 'pathOnly' as const },
