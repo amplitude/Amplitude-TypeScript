@@ -679,6 +679,118 @@ describe('RemoteConfigClient', () => {
       expect(sendCallback).toHaveBeenCalledWith(callbackInfo, remoteConfigInfo, 'cache');
     });
 
+    test('should cache a remote config that arrives after the timeout', async () => {
+      jest.useFakeTimers();
+      try {
+        const fetch = jest.spyOn(client, 'fetch');
+        const storageSetConfig = jest.spyOn(mockStorage, 'setConfig');
+        const cachedConfigInfo = {
+          remoteConfig: { a: { b: 1 } },
+          lastFetch: new Date(0),
+        };
+        const lateConfigInfo = {
+          remoteConfig: { a: { b: 2 } },
+          lastFetch: new Date(),
+        };
+        fetch.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              setTimeout(() => {
+                resolve(lateConfigInfo);
+              }, 2000);
+            }),
+        );
+        storageFetchConfig.mockReturnValueOnce(Promise.resolve(cachedConfigInfo));
+
+        const callback = jest.fn();
+        const callbackInfo = {
+          id: mockUuid,
+          key: undefined,
+          deliveryMode: { timeout: 1000 } as DeliveryMode,
+          callback,
+        };
+        const subscription = client.subscribeWaitForRemote(callbackInfo, 1000);
+        await jest.advanceTimersByTimeAsync(1000);
+        await subscription;
+
+        // The subscriber gets the cached copy, and nothing is written to the cache yet.
+        expect(callback).toHaveBeenCalledWith(cachedConfigInfo.remoteConfig, 'cache', cachedConfigInfo.lastFetch);
+        expect(storageSetConfig).not.toHaveBeenCalled();
+
+        // When the fetch completes, its result is written to the cache for next time.
+        await jest.advanceTimersByTimeAsync(1000);
+        expect(storageSetConfig).toHaveBeenCalledTimes(1);
+        expect(storageSetConfig).toHaveBeenCalledWith(lateConfigInfo);
+        expect(callback).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test('should not cache a late remote result without a config', async () => {
+      jest.useFakeTimers();
+      try {
+        const fetch = jest.spyOn(client, 'fetch');
+        const storageSetConfig = jest.spyOn(mockStorage, 'setConfig');
+        fetch.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              setTimeout(() => {
+                resolve({ remoteConfig: null, lastFetch: new Date() });
+              }, 2000);
+            }),
+        );
+        storageFetchConfig.mockReturnValueOnce(Promise.resolve({ remoteConfig: null, lastFetch: new Date() }));
+
+        const callbackInfo = {
+          id: mockUuid,
+          key: undefined,
+          deliveryMode: { timeout: 1000 } as DeliveryMode,
+          callback: jest.fn(),
+        };
+        const subscription = client.subscribeWaitForRemote(callbackInfo, 1000);
+        await jest.advanceTimersByTimeAsync(2000);
+        await subscription;
+
+        expect(storageSetConfig).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test('should keep the cache when a late remote fetch fails', async () => {
+      jest.useFakeTimers();
+      try {
+        const fetch = jest.spyOn(client, 'fetch');
+        const storageSetConfig = jest.spyOn(mockStorage, 'setConfig');
+        fetch.mockImplementation(
+          () =>
+            new Promise((_, reject) => {
+              setTimeout(() => {
+                reject(new Error('network error'));
+              }, 2000);
+            }),
+        );
+        storageFetchConfig.mockReturnValueOnce(
+          Promise.resolve({ remoteConfig: { a: { b: 1 } }, lastFetch: new Date() }),
+        );
+
+        const callbackInfo = {
+          id: mockUuid,
+          key: undefined,
+          deliveryMode: { timeout: 1000 } as DeliveryMode,
+          callback: jest.fn(),
+        };
+        const subscription = client.subscribeWaitForRemote(callbackInfo, 1000);
+        await jest.advanceTimersByTimeAsync(2000);
+        await subscription;
+
+        expect(storageSetConfig).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     test('should return nil if remote fetch exceed timeout and cache is empty', async () => {
       // fetch() returns in 1.5s
       const fetch = jest.spyOn(client, 'fetch');
