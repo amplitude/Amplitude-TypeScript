@@ -122,12 +122,12 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
       loggerProvider.log('Installing @amplitude/plugin-page-view-tracking-browser');
 
       // Page views require browser location and history; never emit an empty SSR event.
-      isServerEnvironment = typeof document === 'undefined' || typeof location === 'undefined';
-      if (
-        isServerEnvironment ||
+      isServerEnvironment =
+        typeof document === 'undefined' ||
+        typeof location === 'undefined' ||
         !globalScope?.history ||
-        typeof globalScope.addEventListener !== 'function'
-      ) {
+        typeof globalScope.addEventListener !== 'function';
+      if (isServerEnvironment) {
         return;
       }
 
