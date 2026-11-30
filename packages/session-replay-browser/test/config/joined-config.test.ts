@@ -969,7 +969,7 @@ describe('SessionReplayJoinedConfigGenerator', () => {
         signal: new AbortController().signal,
       };
       await customFetch(request);
-      expect(httpClient.send).toHaveBeenCalledWith(request);
+      expect(httpClient.send).toHaveBeenCalledWith(request.url, request);
     });
 
     test('should pass handleFetchConfig through to RemoteConfigClient as the custom transport', async () => {

@@ -169,9 +169,9 @@ export class SessionReplayLocalConfig extends Config implements ISessionReplayLo
     }
     const httpClient = options.httpClient;
     this.handleSendEvents =
-      options.handleSendEvents ?? (httpClient ? (request) => httpClient.send(request) : undefined);
+      options.handleSendEvents ?? (httpClient ? (request) => httpClient.send(request.url, request) : undefined);
     this.handleFetchConfig =
-      options.handleFetchConfig ?? (httpClient ? (request) => httpClient.send(request) : undefined);
+      options.handleFetchConfig ?? (httpClient ? (request) => httpClient.send(request.url, request) : undefined);
   }
 }
 
