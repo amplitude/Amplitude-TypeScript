@@ -33,11 +33,11 @@ export interface HttpClient {
   /**
    * Interface for implementing a custom HTTP send event.
    *
-   * Follows the same Web API as `fetch(resource: url, options: RequestInit)`
+   * Must match the same API as the Web API `fetch(resource: url, options: RequestInit): Promise<Response>`
    *
-   * @param resource The URL to send the request to.
-   * @param options Object containing any custom settings that are applied to the request. Follows the [RequestInit](https://developer.mozilla.org/en-US/docs/Web/API/RequestInit) interface used in window.fetch
-   * @returns The response from the request.
+   * @param resource string The URL to send the request to.
+   * @param options RequestInit Object containing any custom settings that are applied to the request. Follows the [RequestInit](https://developer.mozilla.org/en-US/docs/Web/API/RequestInit) interface used in window.fetch
+   * @returns Promise<Response>  https://developer.mozilla.org/en-US/docs/Web/API/Response
    */
   send(resource: string, options: HttpRequest): Promise<Response>;
 }
