@@ -417,6 +417,20 @@ describe('SessionReplay', () => {
       expect((sessionReplay as any).recordingEnabled).toBe(true);
     });
 
+    test('failed reinitialization leaves the previous capture stopped', async () => {
+      await sessionReplay.init(apiKey, mockOptions).promise;
+      const cancel = jest.fn();
+      sessionReplay.recordCancelCallback = cancel;
+      jest
+        .spyOn(JoinedConfigModule, 'createSessionReplayJoinedConfigGenerator')
+        .mockRejectedValueOnce(new Error('config unavailable'));
+
+      await expect(sessionReplay.init(apiKey, mockOptions).promise).rejects.toThrow('config unavailable');
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(sessionReplay.recordCancelCallback).toBeNull();
+      expect((sessionReplay as any).recordingEnabled).toBe(false);
+    });
+
     test('should pass current page to evaluateTargetingAndCapture during init', async () => {
       const evaluateTargetingAndCaptureSpy = jest.spyOn(sessionReplay, 'evaluateTargetingAndCapture');
       await sessionReplay.init(apiKey, mockOptions).promise;

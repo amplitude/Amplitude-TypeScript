@@ -304,6 +304,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
     this.urlChangeCleanup?.();
     // Keep the old recorder and event manager together until its closing boundary
     // is stored and sent. No old rrweb events should arrive after that boundary.
+    // If re-init fails, keep capture stopped rather than resume with stale privacy config.
     this.recordingEnabled = false;
     this.recordingGeneration++;
     this.cancelHiddenSend();
