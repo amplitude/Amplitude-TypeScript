@@ -687,6 +687,7 @@ describe('pageViewTrackingPlugin', () => {
 
   describe('execute', () => {
     test('does not convert attribution events into page views during SSR', async () => {
+      mockConfig.pageCounter = 0;
       const originalDocument = Object.getOwnPropertyDescriptor(global, 'document');
       const getScope = getGlobalScope as jest.Mock;
       const originalImplementation = getScope.getMockImplementation();
