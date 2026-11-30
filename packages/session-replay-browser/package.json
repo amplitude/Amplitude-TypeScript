@@ -1,6 +1,6 @@
 {
   "name": "@amplitude/session-replay-browser",
-  "version": "1.51.8",
+  "version": "1.54.2",
   "description": "",
   "author": "Amplitude Inc",
   "homepage": "https://github.com/amplitude/Amplitude-TypeScript",
@@ -30,7 +30,7 @@
     "lint": "pnpm lint:eslint & pnpm lint:prettier",
     "lint:eslint": "eslint '{src,test}/**/*.ts'",
     "lint:prettier": "prettier --check \"{src,test}/**/*.ts\"",
-    "publish": "node ./scripts/publish/upload-to-s3.js",
+    "publish": "node ../../scripts/publish/upload-to-s3.js",
     "test": "jest",
     "typecheck": "tsc -p ./tsconfig.json",
     "version": "pnpm version-file && GENERATE_SNIPPET=true pnpm build",
@@ -42,8 +42,8 @@
   "dependencies": {
     "@amplitude/analytics-core": "workspace:*",
     "@amplitude/analytics-types": "workspace:*",
-    "@amplitude/rrweb-plugin-console-record": "2.1.5",
-    "@amplitude/rrweb-record": "2.1.5",
+    "@amplitude/rrweb-plugin-console-record": "2.1.8",
+    "@amplitude/rrweb-record": "2.1.8",
     "@amplitude/rrweb-types": "2.1.5",
     "@amplitude/session-replay-dom-privacy": "workspace:*",
     "@amplitude/targeting": "workspace:*",
@@ -51,7 +51,7 @@
     "tslib": "^2.4.1"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.229.0",
+    "@amplitude/amp-semantic": "workspace:*",
     "@babel/core": "^7.24.7",
     "@babel/plugin-transform-modules-commonjs": "^7.24.7",
     "@rollup/plugin-commonjs": "^23.0.4",

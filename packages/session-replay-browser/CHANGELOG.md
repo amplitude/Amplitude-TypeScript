@@ -3,6 +3,90 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.54.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.54.1...@amplitude/session-replay-browser@1.54.2) (2026-11-25)
+
+**Note:** Version bump only for package @amplitude/session-replay-browser
+
+
+
+
+
+## [1.54.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.54.0...@amplitude/session-replay-browser@1.54.1) (2026-11-25)
+
+**Note:** Version bump only for package @amplitude/session-replay-browser
+
+
+
+
+
+# [1.54.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.53.2...@amplitude/session-replay-browser@1.54.0) (2026-11-25)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** publish a loadable ESM CDN bundle ([#2185](https://github.com/amplitude/Amplitude-TypeScript/issues/2185)) ([e0ba1fb](https://github.com/amplitude/Amplitude-TypeScript/commit/e0ba1fb9b3b0d87f7fa3e38422a5ab637c056bfe))
+
+
+### Features
+
+* **session-replay:** support local maskTextFn and maskInputFn in privacyConfig ([#2200](https://github.com/amplitude/Amplitude-TypeScript/issues/2200)) ([aea8485](https://github.com/amplitude/Amplitude-TypeScript/commit/aea8485c537b4a5820202ab574c6743b63a808a2))
+
+
+
+
+
+## [1.53.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.53.1...@amplitude/session-replay-browser@1.53.2) (2026-11-24)
+
+
+### Bug Fixes
+
+* **publish:** support scoped S3 release role (SDKW-85) ([#2196](https://github.com/amplitude/Amplitude-TypeScript/issues/2196)) ([804158a](https://github.com/amplitude/Amplitude-TypeScript/commit/804158a20a66ba2eb9b02f7a09078e84f6d64375))
+* **session-replay-browser:** ignore same-origin iframe windows in URL tracking ([#2202](https://github.com/amplitude/Amplitude-TypeScript/issues/2202)) ([84a5cca](https://github.com/amplitude/Amplitude-TypeScript/commit/84a5cca766ba73c721dfd324c68795205bae74c5))
+* **session-replay-browser:** start min session duration clock when recording starts ([#2197](https://github.com/amplitude/Amplitude-TypeScript/issues/2197)) ([17287b1](https://github.com/amplitude/Amplitude-TypeScript/commit/17287b1ecd74ddd9281872f3fd674031c3bf1ac2))
+
+
+
+
+
+## [1.53.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.53.0...@amplitude/session-replay-browser@1.53.1) (2026-11-23)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** keep batches split off below min session duration ([#2194](https://github.com/amplitude/Amplitude-TypeScript/issues/2194)) ([e086d65](https://github.com/amplitude/Amplitude-TypeScript/commit/e086d657c6061d90bd37b9a4b65578a86aaf6725))
+
+
+
+
+
+# [1.53.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.52.0...@amplitude/session-replay-browser@1.53.0) (2026-11-19)
+
+
+### Features
+
+* **amp-semantic:** mirror replay URL observations ([#2151](https://github.com/amplitude/Amplitude-TypeScript/issues/2151)) ([2074e24](https://github.com/amplitude/Amplitude-TypeScript/commit/2074e247724a76868c96c2ff3692102c5d4d3251))
+
+
+
+
+
+# [1.52.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.51.8...@amplitude/session-replay-browser@1.52.0) (2026-11-16)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** guard cross-origin addEventListener read in window focus tracking ([#2182](https://github.com/amplitude/Amplitude-TypeScript/issues/2182)) ([1bf447b](https://github.com/amplitude/Amplitude-TypeScript/commit/1bf447ba9252e045c7b17f2215a11e75d5914ff8))
+
+
+### Features
+
+* **amp-semantic:** add visibility recorder ([#2128](https://github.com/amplitude/Amplitude-TypeScript/issues/2128)) ([5b445aa](https://github.com/amplitude/Amplitude-TypeScript/commit/5b445aa4e143e30f47cc90ff85e15ebed09ac44b))
+* **session-replay:** integrate semantic context capture ([#2127](https://github.com/amplitude/Amplitude-TypeScript/issues/2127)) ([50f601b](https://github.com/amplitude/Amplitude-TypeScript/commit/50f601bcecf910d4102f8f235dc447697a81d386))
+
+
+
+
+
 ## [1.51.8](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.51.7...@amplitude/session-replay-browser@1.51.8) (2026-11-06)
 
 

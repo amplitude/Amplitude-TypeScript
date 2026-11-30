@@ -3,6 +3,38 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.0.0-beta.16](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified-react-native@1.0.0-beta.15...@amplitude/unified-react-native@1.0.0-beta.16) (2026-11-25)
+
+**Note:** Version bump only for package @amplitude/unified-react-native
+
+
+
+
+
+# [1.0.0-beta.15](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified-react-native@1.0.0-beta.14...@amplitude/unified-react-native@1.0.0-beta.15) (2026-11-23)
+
+**Note:** Version bump only for package @amplitude/unified-react-native
+
+
+
+
+
+# [1.0.0-beta.14](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified-react-native@1.0.0-beta.13...@amplitude/unified-react-native@1.0.0-beta.14) (2026-11-19)
+
+**Note:** Version bump only for package @amplitude/unified-react-native
+
+
+
+
+
+# [1.0.0-beta.13](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified-react-native@1.0.0-beta.12...@amplitude/unified-react-native@1.0.0-beta.13) (2026-11-16)
+
+**Note:** Version bump only for package @amplitude/unified-react-native
+
+
+
+
+
 # [1.0.0-beta.12](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified-react-native@1.0.0-beta.11...@amplitude/unified-react-native@1.0.0-beta.12) (2026-11-06)
 
 **Note:** Version bump only for package @amplitude/unified-react-native

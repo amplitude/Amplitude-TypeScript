@@ -17,10 +17,9 @@ pnpm build
 
 1. Install dependencies with `pnpm install`.
 2. Build all packages with `pnpm build`.
-3. Verify documentation with `pnpm docs:check`.
-4. Run unit tests with `pnpm test` and example tests with `pnpm test:examples`.
-5. Lint the code using `pnpm lint`.
-6. Check for unused dependencies with `pnpm lint:deps`.
+3. Run unit tests with `pnpm test` and example tests with `pnpm test:examples`.
+4. Lint the code using `pnpm lint`.
+5. Check for unused dependencies with `pnpm lint:deps`.
 
 These steps must pass before you submit your PR.
 
@@ -31,4 +30,4 @@ These steps must pass before you submit your PR.
 
 ## Publishing
 
-Before preparing or running a release, read [Publishing SDK packages](CONTRIBUTING.md#publishing-sdk-packages) and, for custom enrichment, [Publishing the custom enrichment browser plugin](CONTRIBUTING.md#publishing-the-custom-enrichment-browser-plugin). These are the repository's maintainer runbooks. Browser must keep an exact published npm pin for custom enrichment; do not replace it with `workspace:*`. The runbook explains the source/version mismatch this prevents and the required Browser adoption PR.
+Before preparing or running a release, read [Publishing NPM package for the first time](CONTRIBUTING.md#publishing-npm-package-for-the-first-time) for new package bootstrap and [Publishing SDK packages](CONTRIBUTING.md#publishing-sdk-packages) for the SDK release process.

@@ -3,6 +3,49 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.5.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/amp-semantic@0.5.0...@amplitude/amp-semantic@0.5.1) (2026-11-25)
+
+**Note:** Version bump only for package @amplitude/amp-semantic
+
+
+
+
+
+# [0.5.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/amp-semantic@0.4.0...@amplitude/amp-semantic@0.5.0) (2026-11-19)
+
+
+### Features
+
+* **amp-semantic:** capture browser lifecycle boundaries ([#2150](https://github.com/amplitude/Amplitude-TypeScript/issues/2150)) ([15bb8ca](https://github.com/amplitude/Amplitude-TypeScript/commit/15bb8caf4b64227d8695ad0c2105568eb0b2a273))
+* **amp-semantic:** mirror replay URL observations ([#2151](https://github.com/amplitude/Amplitude-TypeScript/issues/2151)) ([2074e24](https://github.com/amplitude/Amplitude-TypeScript/commit/2074e247724a76868c96c2ff3692102c5d4d3251))
+
+
+
+
+
+# [0.4.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/amp-semantic@0.3.0...@amplitude/amp-semantic@0.4.0) (2026-11-16)
+
+
+### Features
+
+* **amp-semantic:** add visibility recorder ([#2128](https://github.com/amplitude/Amplitude-TypeScript/issues/2128)) ([5b445aa](https://github.com/amplitude/Amplitude-TypeScript/commit/5b445aa4e143e30f47cc90ff85e15ebed09ac44b))
+* **session-replay:** integrate semantic context capture ([#2127](https://github.com/amplitude/Amplitude-TypeScript/issues/2127)) ([50f601b](https://github.com/amplitude/Amplitude-TypeScript/commit/50f601bcecf910d4102f8f235dc447697a81d386))
+
+
+
+
+
+# [0.3.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/amp-semantic@0.2.0...@amplitude/amp-semantic@0.3.0) (2026-11-09)
+
+
+### Features
+
+* **amp-semantic:** add context recorder ([#2126](https://github.com/amplitude/Amplitude-TypeScript/issues/2126)) ([6affe45](https://github.com/amplitude/Amplitude-TypeScript/commit/6affe4574d795e2a578dba886516d0c12d248bf4))
+
+
+
+
+
 # 0.2.0 (2026-11-06)
 
 

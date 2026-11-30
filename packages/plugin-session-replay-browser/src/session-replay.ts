@@ -21,6 +21,7 @@ import {
   SessionReplayOptions as SessionReplayBrowserOptions,
 } from '@amplitude/session-replay-browser';
 import { parseUserProperties } from './helpers';
+import { semanticAutocaptureFamilies } from './semantic-context';
 import { SessionReplayOptions } from './typings/session-replay';
 import { VERSION } from './version';
 
@@ -92,12 +93,19 @@ export class SessionReplayPlugin implements EnrichmentPlugin<BrowserClient, Brow
         configServerUrl: this.options.configServerUrl || this.config.remoteConfig?.serverUrl,
         trackServerUrl: this.options.trackServerUrl,
         sampleRate: this.options.sampleRate,
+        semanticCapture: this.options.semanticCapture,
+        semanticAnalyticsContext: {
+          present: true,
+          autocapture: semanticAutocaptureFamilies(this.config.autocapture, this.config.defaultTracking),
+        },
         privacyConfig: {
           blockSelector: this.options.privacyConfig?.blockSelector,
           maskAttributes: this.options.privacyConfig?.maskAttributes,
           maskSelector: this.options.privacyConfig?.maskSelector,
           unmaskSelector: this.options.privacyConfig?.unmaskSelector,
           defaultMaskLevel: this.options.privacyConfig?.defaultMaskLevel,
+          maskTextFn: this.options.privacyConfig?.maskTextFn,
+          maskInputFn: this.options.privacyConfig?.maskInputFn,
         },
         debugMode: this.options.debugMode,
         shouldInlineStylesheet: this.options.shouldInlineStylesheet,
@@ -120,6 +128,7 @@ export class SessionReplayPlugin implements EnrichmentPlugin<BrowserClient, Brow
         maxPersistedEventsSizeBytes: this.options.maxPersistedEventsSizeBytes,
         maxSingleEventSizeBytes: this.options.maxSingleEventSizeBytes,
         sendTimeoutMs: this.options.sendTimeoutMs,
+        httpClient: this.options.httpClient ?? config.httpClient,
         handleSendEvents: this.options.handleSendEvents,
         handleFetchConfig: this.options.handleFetchConfig,
       };

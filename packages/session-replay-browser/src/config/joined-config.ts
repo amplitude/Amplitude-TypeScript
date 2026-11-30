@@ -77,6 +77,7 @@ export class SessionReplayJoinedConfigGenerator {
             const samplingConfig = namespaceConfig.sr_sampling_config;
             const privacyConfig = namespaceConfig.sr_privacy_config;
             const targetingConfig = namespaceConfig.sr_targeting_config;
+            const semanticConfig = namespaceConfig.sr_semantic_config;
 
             const ugcFilterRules = config.interactionConfig?.ugcFilterRules;
             // This is intentionally forced to only be set through the remote config.
@@ -88,8 +89,11 @@ export class SessionReplayJoinedConfigGenerator {
             // This is intentionally forced to only be set through the remote config.
             config.loggingConfig = namespaceConfig.sr_logging_config;
 
-            if (samplingConfig || privacyConfig || targetingConfig) {
+            if (samplingConfig || privacyConfig || targetingConfig || semanticConfig) {
               sessionReplayRemoteConfig = {};
+              if (semanticConfig) {
+                sessionReplayRemoteConfig.sr_semantic_config = semanticConfig;
+              }
               if (samplingConfig) {
                 sessionReplayRemoteConfig.sr_sampling_config = samplingConfig;
               }
@@ -127,7 +131,20 @@ export class SessionReplayJoinedConfigGenerator {
       sr_sampling_config: samplingConfig,
       sr_privacy_config: remotePrivacyConfig,
       sr_targeting_config: targetingConfig,
+      sr_semantic_config: semanticConfig,
     } = sessionReplayRemoteConfig;
+    if (semanticConfig) {
+      config.semanticCapture = {
+        enabled: false,
+        ...config.semanticCapture,
+        // Only serializable controls may come from remote config. Preserve the local createCapture callback.
+        ...(semanticConfig.enabled !== undefined ? { enabled: semanticConfig.enabled } : {}),
+        ...(semanticConfig.sampleRate !== undefined
+          ? { sampleRate: this.sanitizeSemanticSampleRate(semanticConfig.sampleRate) }
+          : {}),
+        families: { ...config.semanticCapture?.families, ...semanticConfig.families },
+      };
+    }
     if (samplingConfig && Object.keys(samplingConfig).length > 0) {
       if (Object.prototype.hasOwnProperty.call(samplingConfig, 'capture_enabled')) {
         config.captureEnabled = samplingConfig.capture_enabled;
@@ -169,7 +186,8 @@ export class SessionReplayJoinedConfigGenerator {
     if (remotePrivacyConfig) {
       const localPrivacyConfig: PrivacyConfig = config.privacyConfig ?? {};
 
-      const joinedPrivacyConfig: Required<PrivacyConfig> & { blockSelector: string[] } = {
+      const joinedPrivacyConfig: Required<Omit<PrivacyConfig, 'maskTextFn' | 'maskInputFn'>> &
+        Pick<PrivacyConfig, 'maskTextFn' | 'maskInputFn'> & { blockSelector: string[] } = {
         defaultMaskLevel: remotePrivacyConfig.defaultMaskLevel ?? localPrivacyConfig.defaultMaskLevel ?? 'medium',
         blockSelector: [],
         maskSelector: [],
@@ -179,6 +197,13 @@ export class SessionReplayJoinedConfigGenerator {
         ],
         urlMaskLevels: [...(remotePrivacyConfig.urlMaskLevels ?? []), ...(localPrivacyConfig.urlMaskLevels ?? [])],
       };
+      // Callbacks are local-only; remote config is JSON and cannot supply them.
+      if (localPrivacyConfig.maskTextFn) {
+        joinedPrivacyConfig.maskTextFn = localPrivacyConfig.maskTextFn;
+      }
+      if (localPrivacyConfig.maskInputFn) {
+        joinedPrivacyConfig.maskInputFn = localPrivacyConfig.maskInputFn;
+      }
 
       const privacyConfigSelectorMap = (privacyConfig: PrivacyConfig): Record<string, 'mask' | 'unmask' | 'block'> => {
         const selectorMap: Record<string, 'mask' | 'unmask' | 'block'> = {};
@@ -234,6 +259,15 @@ export class SessionReplayJoinedConfigGenerator {
     };
   }
 
+  private sanitizeSemanticSampleRate(raw: unknown): number {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw;
+    // A malformed remote sampling control must not increase semantic collection.
+    this.localConfig.loggerProvider.warn(
+      `Invalid semantic sampleRate remote value (${String(raw)}); disabling capture.`,
+    );
+    return 0;
+  }
+
   /**
    * Defensive bounds for the remote-supplied min_session_duration_ms. A misconfigured
    * value (e.g. 30_000_000) would silently suppress every replay until the config is
@@ -280,7 +314,7 @@ export const createSessionReplayJoinedConfigGenerator = async (apiKey: string, o
     options.configServerUrl,
     // Custom transport for the config GET. SR's FetchConfigRequest is structurally compatible
     // with RemoteConfigFetchRequest, so the customer's handleFetchConfig drops straight in.
-    options.handleFetchConfig,
+    localConfig.handleFetchConfig,
   );
 
   return new SessionReplayJoinedConfigGenerator(remoteConfigClient, localConfig);

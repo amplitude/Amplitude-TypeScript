@@ -25,7 +25,7 @@ const samplingConfig = {
   sample_rate: 0.4,
   capture_enabled: true,
 };
-const privacyConfig: Required<PrivacyConfig> = {
+const privacyConfig: Required<Omit<PrivacyConfig, 'maskTextFn' | 'maskInputFn'>> = {
   defaultMaskLevel: 'medium',
   blockSelector: ['.anotherClassName'],
   maskSelector: [],
@@ -136,6 +136,68 @@ describe('SessionReplayJoinedConfigGenerator', () => {
         const deliveryMode = mockRemoteConfigClient.subscribe.mock.calls[0][1];
         expect(deliveryMode).not.toBe('all');
         expect(deliveryMode.timeout).toBeGreaterThan(0);
+      });
+    });
+
+    describe('semantic capture configuration', () => {
+      test('remote family overrides preserve other local families and can kill capture', async () => {
+        mockRemoteConfig = {
+          sr_semantic_config: { enabled: false, families: { context: false } },
+        };
+        const generator = await createSessionReplayJoinedConfigGenerator('static_key', {
+          ...mockOptions,
+          semanticCapture: { enabled: true, sampleRate: 0.25, families: { context: true, visibility: false } },
+        });
+        const { joinedConfig, remoteConfig } = await generator.generateJoinedConfig();
+        expect(joinedConfig.semanticCapture).toEqual({
+          enabled: false,
+          sampleRate: 0.25,
+          families: { context: false, visibility: false },
+        });
+        expect(remoteConfig?.sr_semantic_config?.enabled).toBe(false);
+      });
+
+      test('remote controls preserve the local createCapture callback and cannot inject or replace it', async () => {
+        const factory = jest.fn(() => {
+          throw new Error('not called during configuration');
+        });
+        const remoteFactory = jest.fn();
+        mockRemoteConfig = { sr_semantic_config: { enabled: true, sampleRate: 0.5, createCapture: remoteFactory } };
+        const generator = await createSessionReplayJoinedConfigGenerator('static_key', {
+          ...mockOptions,
+          semanticCapture: { enabled: false, createCapture: factory },
+        });
+        const { joinedConfig } = await generator.generateJoinedConfig();
+        expect(joinedConfig.semanticCapture).toEqual({
+          enabled: true,
+          sampleRate: 0.5,
+          families: {},
+          createCapture: factory,
+        });
+        const withoutCreateCapture = await joinedConfigGenerator.generateJoinedConfig();
+        expect(withoutCreateCapture.joinedConfig.semanticCapture).not.toHaveProperty('createCapture');
+        expect(factory).not.toHaveBeenCalled();
+        expect(remoteFactory).not.toHaveBeenCalled();
+      });
+
+      test('a partial remote semantic config does not enable capture by default', async () => {
+        mockRemoteConfig = { sr_semantic_config: { families: { context: true } } };
+        const { joinedConfig } = await joinedConfigGenerator.generateJoinedConfig();
+        expect(joinedConfig.semanticCapture).toEqual({ enabled: false, families: { context: true } });
+      });
+
+      test.each([NaN, Infinity, -0.1, 1.1])('invalid remote semantic sampleRate %s disables capture', async (rate) => {
+        mockRemoteConfig = { sr_semantic_config: { enabled: true, sampleRate: rate } };
+        const { joinedConfig } = await joinedConfigGenerator.generateJoinedConfig();
+        expect(joinedConfig.semanticCapture?.sampleRate).toBe(0);
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        expect(mockLoggerProvider.warn).toHaveBeenCalledWith(expect.stringContaining('Invalid semantic sampleRate'));
+      });
+
+      test.each([0, 1])('valid remote semantic sampleRate %s is retained', async (rate) => {
+        mockRemoteConfig = { sr_semantic_config: { enabled: true, sampleRate: rate } };
+        const { joinedConfig } = await joinedConfigGenerator.generateJoinedConfig();
+        expect(joinedConfig.semanticCapture?.sampleRate).toBe(rate);
       });
     });
 
@@ -318,6 +380,21 @@ describe('SessionReplayJoinedConfigGenerator', () => {
             blockSelector: ['.className', '.anotherClassName'],
           },
         });
+      });
+
+      test('should preserve local maskTextFn and maskInputFn when joining remote privacy config', async () => {
+        const maskTextFn = jest.fn();
+        const maskInputFn = jest.fn();
+        const config = await privacySelectorTest(
+          { defaultMaskLevel: 'conservative' },
+          await createSessionReplayJoinedConfigGenerator('static_key', {
+            ...mockOptions,
+            privacyConfig: { maskTextFn, maskInputFn },
+          }),
+        );
+        expect(config.privacyConfig?.maskTextFn).toBe(maskTextFn);
+        expect(config.privacyConfig?.maskInputFn).toBe(maskInputFn);
+        expect(config.privacyConfig?.defaultMaskLevel).toBe('conservative');
       });
 
       test.each(['block', 'mask'])('should join %p selector from API', async (selectorType) => {
@@ -879,6 +956,20 @@ describe('SessionReplayJoinedConfigGenerator', () => {
         undefined,
         undefined,
       );
+    });
+
+    test('uses the shared HTTP client for the remote config request', async () => {
+      const httpClient = { send: jest.fn().mockResolvedValue({ status: 200 }) };
+      await createSessionReplayJoinedConfigGenerator('static_key', { ...mockOptions, httpClient });
+      const customFetch = MockedRemoteConfigClient.mock.calls[0][4] as core.RemoteConfigCustomFetch;
+      const request: core.RemoteConfigFetchRequest = {
+        url: 'https://example.com/config',
+        method: 'GET',
+        headers: {},
+        signal: new AbortController().signal,
+      };
+      await customFetch(request);
+      expect(httpClient.send).toHaveBeenCalledWith(request);
     });
 
     test('should pass handleFetchConfig through to RemoteConfigClient as the custom transport', async () => {

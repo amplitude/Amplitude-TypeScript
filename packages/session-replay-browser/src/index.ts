@@ -19,3 +19,12 @@ export {
   SessionReplaySendEventsHandler,
   SessionReplayFetchConfigHandler,
 } from './config/types';
+
+export type {
+  SemanticCaptureConfig,
+  SemanticCaptureOptions,
+  SemanticCaptureFactory,
+  SemanticCaptureHost,
+  SemanticCaptureController,
+} from './semantic-types';
+export type { HttpClient, HttpRequest } from '@amplitude/analytics-core';

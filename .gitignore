@@ -5,7 +5,6 @@ node_modules/
 lib/
 *.tsbuildinfo
 coverage/
-docs/
 .idea/
 
 # macos
@@ -51,4 +50,4 @@ packages/analytics-browser/playground/react-spa/public/amplitude.js
 .pnpm-store/
 packages/session-replay-browser/e2e/results.json
 
-.watchman-cookie-**
+.watchman-cookie-*

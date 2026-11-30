@@ -1,3 +1,5 @@
+import { ReplaySemanticAdapter } from './semantic';
+import { getSemanticIdentity } from './semantic-identity';
 import {
   createPrivacyRecorderOptions,
   getBlockSelectors,
@@ -40,7 +42,7 @@ import {
 } from './constants';
 import { getServerUrl, getDebugConfig, getPageUrl, getStorageSize, getCurrentUrl } from './helpers';
 import { EventCompressor } from './events/event-compressor';
-import { createEventsManager, EventsManagerWithBeacon } from './events/events-manager';
+import { createEventsManager, EventsManagerWithBeacon, SendDecision } from './events/events-manager';
 import { MultiEventManager } from './events/multi-manager';
 import { clickBatcher, ClickHandler, clickNonBatcher } from './hooks/click';
 import { ScrollWatcher } from './hooks/scroll';
@@ -48,9 +50,9 @@ import { SessionIdentifiers } from './identifiers';
 import { SafeLoggerProvider } from './logger';
 import {
   getOrInitReplayStartTime,
+  getReplayStartTime,
   pruneStaleReplayStartTimes,
   removeReplayStartTime,
-  setReplayStartTime,
 } from './replay-start-time-store';
 import { evaluateTargetingAndStore } from './targeting/targeting-manager';
 import {
@@ -74,6 +76,9 @@ import { isInIframe, CrossOriginIframeCoordinator, listenForParentSignals } from
 import { WindowFocusTracker } from './window-focus';
 
 type PageLeaveFn = (e: PageTransitionEvent | Event) => void;
+
+// A late batch can only belong to a recent session; older verdicts are never consulted.
+const MAX_PAST_SESSION_GATE_VERDICTS = 10;
 
 export class SessionReplay implements AmplitudeSessionReplay {
   name = '@amplitude/session-replay-browser';
@@ -104,6 +109,13 @@ export class SessionReplay implements AmplitudeSessionReplay {
   private suppressedSendCount = 0;
   /** True once REPLAY_GATE_DECISION has been emitted for the current session. */
   private hasEmittedGateDecision = false;
+  /**
+   * Final min-session-duration verdicts (passed or not) for sessions that are no longer
+   * current, recorded at the session change. Late batches for those sessions, e.g. from a
+   * compression-worker callback, are judged by their own session's verdict rather than the
+   * current session's gate. Keyed by String(sessionId); capped to the most recent few.
+   */
+  private pastSessionGateVerdicts = new Map<string, boolean>();
   private scrollHook?: scrollCallback;
   private clickHandler?: ClickHandler;
   private networkObservers?: NetworkObservers;
@@ -111,6 +123,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
 
   // Cache the dynamically imported record function
   private recordFunction: RecordFunction | null = null;
+  private semanticAdapter?: ReplaySemanticAdapter;
   private recordEventsInFlight = false;
   /**
    * When false, capture is paused by a customer `stop()` (or `shutdown()`) call.
@@ -235,20 +248,48 @@ export class SessionReplay implements AmplitudeSessionReplay {
 
   /**
    * Single source of truth for the min_session_duration_ms gate. Returns true when the
-   * current session has not yet reached the configured threshold (and we have both a
-   * configured value and a recorded start time). Returns false when there's no
-   * threshold, no recorded start time, or the threshold has been met — i.e. it
-   * answers "should this batch be suppressed?".
+   * current session has not yet reached the configured threshold, including when it has
+   * not started recording yet (no start time). Returns false when there's no threshold or
+   * the threshold has been met — i.e. it answers "should this batch be suppressed?".
    *
    * Centralizing the check means future changes (clock-skew tolerance, switching to
    * performance.now(), etc.) are one-line edits.
    */
   private isBelowMinSessionDuration(): boolean {
     const minSessionDurationMs = this.config?.minSessionDurationMs;
-    if (minSessionDurationMs === undefined || this.sessionStartTime === undefined) {
+    if (minSessionDurationMs === undefined) {
       return false;
     }
+    // No start time means this session hasn't started recording yet, so it has no replay
+    // duration to speak of.
+    if (this.sessionStartTime === undefined) {
+      return true;
+    }
     return Date.now() - this.sessionStartTime < minSessionDurationMs;
+  }
+
+  /**
+   * Starts the min_session_duration_ms clock the first time a session starts recording.
+   * Later calls (stop/start, re-evaluation, page reloads that recovered a stored start
+   * time) keep the original start. Storage failures fall back to a transient Date.now().
+   */
+  private markRecordingStarted(sessionId: string | number, apiKey: string) {
+    if (this.sessionStartTime !== undefined) return;
+    const now = Date.now();
+    this.sessionStartTime = getOrInitReplayStartTime(apiKey, sessionId, now, this.loggerProvider) ?? now;
+  }
+
+  /**
+   * Per-session gate verdict for the events manager. The current session is held until it
+   * passes; a previous session is dropped if it ended below the threshold. Sessions with
+   * no recorded verdict are sent, as before the gate existed.
+   */
+  private getSendDecision(sessionId: string | number): SendDecision {
+    if (this.config?.minSessionDurationMs === undefined) return 'send';
+    if (this.identifiers?.sessionId !== undefined && String(sessionId) === String(this.identifiers.sessionId)) {
+      return this.isBelowMinSessionDuration() ? 'hold' : 'send';
+    }
+    return this.pastSessionGateVerdicts.get(String(sessionId)) === false ? 'drop' : 'send';
   }
 
   private getCurrentPageForTargeting(): SessionReplayTargetingInput['page'] {
@@ -260,6 +301,8 @@ export class SessionReplay implements AmplitudeSessionReplay {
     // Re-init should always tear down any previous URL-change subscription, even when the
     // next config has no targeting config and we don't subscribe again.
     this.urlChangeCleanup?.();
+    this.useSemanticAdapter((adapter) => adapter.stop());
+    this.semanticAdapter = undefined;
     // A new init always allows capture again. `stop()` only pauses the current instance.
     this.recordingEnabled = true;
     this.startChildRecordingOnSetup = false;
@@ -269,15 +312,16 @@ export class SessionReplay implements AmplitudeSessionReplay {
       this.loggerProvider.enable(options.logLevel as LogLevel);
     this.currentPageUrl = getCurrentUrl();
     this.identifiers = new SessionIdentifiers({ sessionId: options.sessionId, deviceId: options.deviceId });
-    // Persist replay start time per sessionId so the min_session_duration_ms gate
-    // measures replay duration (survives page reloads within a session) rather than
-    // page-load duration. Storage failures fall back to a transient Date.now().
+    // The min_session_duration_ms gate measures replay duration: the clock starts when the
+    // session first starts recording (markRecordingStarted), not at init, so with targeted
+    // replay capture it starts when the session matches. The start time is persisted per
+    // sessionId so it survives page reloads; here we only pick up an existing one.
     const now = Date.now();
     pruneStaleReplayStartTimes(apiKey, now, this.loggerProvider);
     this.sessionStartTime =
       options.sessionId !== undefined
-        ? getOrInitReplayStartTime(apiKey, options.sessionId, now, this.loggerProvider) ?? now
-        : now;
+        ? getReplayStartTime(apiKey, options.sessionId, now, this.loggerProvider)
+        : undefined;
     this.joinedConfigGenerator = await createSessionReplayJoinedConfigGenerator(apiKey, options);
     const { joinedConfig, localConfig, remoteConfig } = await this.joinedConfigGenerator.generateJoinedConfig();
     this.config = joinedConfig;
@@ -333,7 +377,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
         maxPersistedEventsSize: this.config.maxPersistedEventsSizeBytes,
         storeType,
         trackDestinationWorkerScript,
-        shouldSend: () => !this.isBelowMinSessionDuration(),
+        getSendDecision: (sessionId) => this.getSendDecision(sessionId),
       });
       this.rrwebEventManager = rrwebEventManager;
       managers.push({ name: 'replay', manager: rrwebEventManager });
@@ -398,14 +442,15 @@ export class SessionReplay implements AmplitudeSessionReplay {
     //
     // Known cross-session race: if asyncSetSessionId fired and its async
     // storeCurrentSequence hasn't resolved before unload, the beacon buffer can still
-    // hold previous-session events. The gate below reads the *new* session's
-    // sessionStartTime, so legitimately-sendable old-session events get suppressed.
-    // Follow-up: track start time per buffered batch instead of globally.
+    // hold previous-session events. The beacon only carries the current session's events,
+    // so those old-session events are not sent on this page exit.
     this.pageLeaveFns = [
       ...this.pageLeaveFns,
       () => {
         if (!this.config || !this.identifiers?.sessionId || !rrwebEventManager) return;
-        const events = rrwebEventManager.getBeaconEvents();
+        // Only the current session's events: a previous session's late events must not be
+        // sent under this session's id or judged by this session's gate.
+        const events = rrwebEventManager.getBeaconEvents(this.identifiers.sessionId);
         if (!events.length) return;
         const deviceId = this.getDeviceId();
         if (!deviceId) return;
@@ -483,6 +528,11 @@ export class SessionReplay implements AmplitudeSessionReplay {
     }
 
     const isSessionChange = previousSessionId !== sessionId;
+    if (isSessionChange && this.config?.semanticCapture?.enabled && this.semanticAdapter) {
+      // Keep rrweb recording through the async config/targeting pass, as it does
+      // without semantic capture. Only detach the old session's semantic runtime.
+      this.useSemanticAdapter((adapter) => adapter.stop());
+    }
 
     // Drop any beacon-buffered events from the previous session BEFORE installing the
     // new identifiers / start time. Otherwise the page-leave beacon path could attribute
@@ -491,6 +541,15 @@ export class SessionReplay implements AmplitudeSessionReplay {
     // the buffer belongs to the *continuing* session and should ship via beacon as normal.
     if (isSessionChange) {
       this.rrwebEventManager?.dropPendingBeaconEvents();
+    }
+
+    // Record the previous session's final verdict while it is still current, so late
+    // batches for it are dropped (or sent) on its own merit rather than the new session's.
+    if (isSessionChange && previousSessionId !== undefined) {
+      this.pastSessionGateVerdicts.set(String(previousSessionId), !this.isBelowMinSessionDuration());
+      if (this.pastSessionGateVerdicts.size > MAX_PAST_SESSION_GATE_VERDICTS) {
+        this.pastSessionGateVerdicts.delete(this.pastSessionGateVerdicts.keys().next().value as string);
+      }
     }
 
     const deviceIdForReplayId = deviceId || this.getDeviceId();
@@ -504,11 +563,11 @@ export class SessionReplay implements AmplitudeSessionReplay {
     // and stored start time with a fresh Date.now() — restarting the gate clock for what is
     // supposed to be a continuing session.
     if (isSessionChange) {
-      this.sessionStartTime = Date.now();
+      // The new session's clock starts when it starts recording (markRecordingStarted).
+      this.sessionStartTime = undefined;
       this.suppressedSendCount = 0;
       this.hasEmittedGateDecision = false;
       if (this.config?.apiKey) {
-        setReplayStartTime(this.config.apiKey, sessionId, this.sessionStartTime, this.loggerProvider);
         if (previousSessionId !== undefined) {
           removeReplayStartTime(this.config.apiKey, previousSessionId, this.loggerProvider);
         }
@@ -829,13 +888,14 @@ export class SessionReplay implements AmplitudeSessionReplay {
     const deviceId = this.getDeviceId();
     if (this.eventsManager && sessionIdToSend && deviceId) {
       if (this.isBelowMinSessionDuration()) {
-        // Safe to dereference: isBelowMinSessionDuration() only returns true when both
-        // this.config and this.sessionStartTime are defined.
-        const startTime = this.sessionStartTime as number;
+        // Safe to dereference: isBelowMinSessionDuration() only returns true when
+        // this.config.minSessionDurationMs is defined.
         const minMs = (this.config as SessionReplayJoinedConfig).minSessionDurationMs as number;
-        this.loggerProvider.log(
-          `Session ${sessionIdToSend} not sent: duration ${Date.now() - startTime}ms is below minimum ${minMs}ms.`,
-        );
+        const duration =
+          this.sessionStartTime === undefined
+            ? 'recording has not started'
+            : `duration ${Date.now() - this.sessionStartTime}ms`;
+        this.loggerProvider.log(`Session ${sessionIdToSend} not sent: ${duration}, below minimum ${minMs}ms.`);
         // We deliberately do NOT clear the beacon buffer here. Blur/visibility-change
         // can call sendEvents() mid-session; if the session later crosses the threshold
         // those buffered events are legitimately sendable via beacon on page exit.
@@ -860,7 +920,8 @@ export class SessionReplay implements AmplitudeSessionReplay {
         this.recordFunction
       ) {
         this.hasEmittedGateDecision = true;
-        const elapsedMs = this.sessionStartTime !== undefined ? Date.now() - this.sessionStartTime : undefined;
+        // Defined here: with a threshold set, the gate only passes once recording has started.
+        const elapsedMs = Date.now() - (this.sessionStartTime as number);
         void this.addCustomRRWebEvent(
           CustomRRwebEvent.REPLAY_GATE_DECISION,
           {
@@ -990,6 +1051,9 @@ export class SessionReplay implements AmplitudeSessionReplay {
         enablePolling: this.config?.enableUrlChangePolling || false,
         pollingInterval: this.config?.urlChangePollingInterval,
         captureDocumentTitle: this.config?.captureDocumentTitle,
+        // Scope URL tracking to this window so same-origin iframes rrweb records
+        // (e.g. an embedded chat widget) don't overwrite the page URL in the replay.
+        trackingWindow: getGlobalScope() as Window | undefined,
       });
 
       plugins.push(urlTrackingPlugin);
@@ -1064,8 +1128,13 @@ export class SessionReplay implements AmplitudeSessionReplay {
     const shouldRecord = this.getShouldRecord();
     const sessionId = this.identifiers?.sessionId;
     if (!shouldRecord || !sessionId || !config) {
+      // Stop any recorder left running from a previous session. Its emit
+      // callback holds the previous session id, so it would otherwise keep
+      // uploading events under that id.
+      if (this.recordCancelCallback) this.stopRecordingEvents();
       return;
     }
+    this.markRecordingStarted(sessionId, config.apiKey);
     this.stopRecordingEvents();
     const generation = this.recordingGeneration;
 
@@ -1157,6 +1226,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
         return;
       }
 
+      this.prepareSemanticCapture(config, sessionId);
       this.recordCancelCallback = recordFunction({
         ...this.buildRRWebRecordOptions(
           config,
@@ -1185,12 +1255,15 @@ export class SessionReplay implements AmplitudeSessionReplay {
               // Buffer the event so it can be flushed once the compressor is initialized.
               this.pendingEmitEvents.push({ event, sessionId });
             }
+            this.useSemanticAdapter((adapter) => adapter.event(event));
           },
           'Error while capturing replay: ',
         ),
         plugins,
         recordCrossOriginIframes: crossOriginIframesEnabled,
       });
+
+      if (this.recordCancelCallback) this.useSemanticAdapter((adapter) => adapter.recordingReady());
 
       if (crossOriginIframesEnabled && !childMode && coordinateChildren) {
         if (!this.crossOriginIframeCoordinator) {
@@ -1204,8 +1277,67 @@ export class SessionReplay implements AmplitudeSessionReplay {
         void this.addCustomRRWebEvent(CustomRRwebEvent.METADATA, this.metadata);
       }
     } catch (error) {
+      this.useSemanticAdapter((adapter) => adapter.stop());
       this.loggerProvider.warn('Failed to initialize session replay:', error);
     }
+  }
+
+  private useSemanticAdapter(operation: (adapter: ReplaySemanticAdapter) => void): void {
+    const adapter = this.semanticAdapter;
+    if (!adapter) return;
+    try {
+      operation(adapter);
+    } catch (error) {
+      // A supplied controller must not interrupt rrweb recording or its teardown.
+      this.semanticAdapter = undefined;
+      this.loggerProvider.debug('Semantic capture failed:', error);
+      try {
+        adapter.stop();
+      } catch (stopError) {
+        this.loggerProvider.debug('Semantic capture stop failed:', stopError);
+      }
+    }
+  }
+
+  private prepareSemanticCapture(config: SessionReplayJoinedConfig, sessionId: string | number): void {
+    const scope = getGlobalScope() as Window | undefined;
+    if (!scope?.document) return;
+    const semanticCapture = config.semanticCapture;
+    const createCapture = semanticCapture?.createCapture;
+    if (!semanticCapture?.enabled || typeof createCapture !== 'function') {
+      this.useSemanticAdapter((adapter) => adapter.stop());
+      this.useSemanticAdapter((adapter) => adapter.prepare({ enabled: false }, sessionId));
+      return;
+    }
+    if (this.semanticAdapter?.createCapture !== createCapture) {
+      this.useSemanticAdapter((adapter) => adapter.stop());
+      this.semanticAdapter = undefined;
+      try {
+        this.semanticAdapter = new ReplaySemanticAdapter(createCapture, {
+          document: scope.document,
+          window: scope,
+          sdk: `@amplitude/session-replay-browser@${VERSION}`,
+          getPrivacy: () => this.config?.privacyConfig ?? {},
+          getIdentity: () => getSemanticIdentity(scope),
+          getAnalyticsContext: () => this.config?.semanticAnalyticsContext ?? { present: false, autocapture: [] },
+          inlineStylesheet: config.shouldInlineStylesheet,
+          emit: (event) => {
+            if (this.recordCancelCallback && this.recordFunction) {
+              try {
+                this.recordFunction.addCustomEvent(`amp-semantic/${event.name}`, event.payload);
+              } catch (error) {
+                this.loggerProvider.debug('Error while adding semantic replay capture event:', error);
+              }
+            }
+          },
+          onError: (error) => this.loggerProvider.debug('Semantic capture error:', error),
+        });
+      } catch (error) {
+        this.loggerProvider.debug('Semantic capture initialization failed:', error);
+        return;
+      }
+    }
+    this.useSemanticAdapter((adapter) => adapter.prepare(semanticCapture, sessionId));
   }
 
   private buildRRWebRecordOptions(
@@ -1331,6 +1463,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
 
   stopRecordingEvents = () => {
     try {
+      this.useSemanticAdapter((adapter) => adapter.stop());
       this.loggerProvider.log('Session Replay capture stopping.');
       this.recordCancelCallback && this.recordCancelCallback();
       this.recordCancelCallback = null;

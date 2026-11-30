@@ -2,6 +2,17 @@ packages:
   - '.'
   - '../../../packages/*'
 
+minimumReleaseAge: 20160 # 14 days
+trustPolicy: no-downgrade
+# These exact versions are already present in this example's lockfile.
+trustPolicyExclude:
+  - 'fast-xml-parser@4.5.7'
+  - 'rollup@2.80.0'
+  - 'semver@5.7.2'
+  - 'semver@6.3.1'
+  - 'ua-parser-js@1.0.41'
+blockExoticSubdeps: true
+
 overrides:
   # Vite bundles launch-editor; keep its Windows command-injection fixes.
   vite@7: ^7.3.7
@@ -21,11 +32,15 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@amplitude/rrdom@2.1.5'
+  - '@amplitude/rrdom@2.1.7'
   - '@amplitude/rrweb-plugin-console-record@2.1.5'
+  - '@amplitude/rrweb-plugin-console-record@2.1.8'
   - '@amplitude/rrweb-record@2.1.5'
+  - '@amplitude/rrweb-record@2.1.8'
   - '@amplitude/rrweb-snapshot@2.1.5'
   - '@amplitude/rrweb-types@2.1.5'
   - '@amplitude/rrweb@2.1.5'
+  - '@amplitude/rrweb@2.1.8'
 
 # Metro cannot resolve packages from pnpm's symlinked .pnpm store, so use a
 # flat node_modules layout. The workspace example at examples/react-native/app
