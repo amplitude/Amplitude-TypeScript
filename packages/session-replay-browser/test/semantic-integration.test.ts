@@ -123,6 +123,7 @@ describe('Session Replay context integration', () => {
     sdk.sendEvents = jest.fn((sessionId) => order.push(`send:${String(sessionId)}`));
     internal.eventCompressor = { flushQueue: jest.fn(() => order.push('flush')) };
     internal.rrwebEventManager = { dropPendingBeaconEvents: jest.fn(() => order.push('drop')) };
+    sdk.recordCancelCallback = jest.fn(() => order.push('cancel'));
     internal.semanticAdapter.recordingReady();
     internal.semanticAdapter.event({ type: EventType.FullSnapshot, timestamp: 1, data: {} });
     capture.notify.mockImplementation((signal, value) => {
@@ -131,7 +132,7 @@ describe('Session Replay context integration', () => {
 
     await sdk.asyncSetSessionId(2);
 
-    expect(order).toEqual(['stop:new_session', 'flush', 'send:1', 'drop']);
+    expect(order).toEqual(['stop:new_session', 'flush', 'cancel', 'send:1', 'drop']);
   });
 
   test('flushes a terminal semantic boundary before customer stop sends', () => {
@@ -326,7 +327,7 @@ describe('Session Replay context integration', () => {
     expect(createSemanticCapture).not.toHaveBeenCalled();
   });
 
-  test('stops old semantics without interrupting rrweb during session config refetch', async () => {
+  test('stops the old rrweb recorder before session config refetch', async () => {
     const { sdk, internal } = prepare(true);
     sdk.identifiers = { sessionId: 1, deviceId: 'device' } as typeof sdk.identifiers;
     const cancelRecording = jest.fn();
@@ -343,9 +344,9 @@ describe('Session Replay context integration', () => {
     capture.stop.mockClear();
     const sessionChange = sdk.asyncSetSessionId(2);
     expect(capture.stop).toHaveBeenCalledTimes(1);
-    expect(stop).not.toHaveBeenCalled();
-    expect(cancelRecording).not.toHaveBeenCalled();
-    expect(sdk.recordCancelCallback).toBe(cancelRecording);
+    expect(stop).toHaveBeenCalledWith('new_session');
+    expect(cancelRecording).toHaveBeenCalledTimes(1);
+    expect(sdk.recordCancelCallback).toBeNull();
     resolveConfig({ joinedConfig: sdk.config! });
     await sessionChange;
     expect(recordEvents).toHaveBeenCalled();
