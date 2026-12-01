@@ -10,6 +10,7 @@ import {
   clearPageViewState,
   clearSdkInitializationOffset,
   getCurrentPageViewId,
+  BASE_CAMPAIGN,
 } from '@amplitude/analytics-core';
 import {
   defaultPageViewEvent,
@@ -132,6 +133,39 @@ describe('pageViewTrackingPlugin', () => {
   });
 
   describe('setup', () => {
+    test('does not emit an initial page view without browser location', async () => {
+      const originalLocation = Object.getOwnPropertyDescriptor(global, 'location');
+      Object.defineProperty(global, 'location', { configurable: true, value: undefined });
+
+      try {
+        const amplitude = createMockBrowserClient();
+        const plugin = pageViewTrackingPlugin();
+        await expect(plugin.setup?.(mockConfig, amplitude)).resolves.toBeUndefined();
+        expect(amplitude.track.mock.calls).toHaveLength(0);
+      } finally {
+        if (originalLocation) {
+          Object.defineProperty(global, 'location', originalLocation);
+        } else {
+          Reflect.deleteProperty(global, 'location');
+        }
+      }
+    });
+
+    test('does not emit a page view when browser navigation APIs are unavailable', async () => {
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      getScope.mockReturnValue(undefined);
+
+      try {
+        const amplitude = createMockBrowserClient();
+        const plugin = pageViewTrackingPlugin();
+        await expect(plugin.setup?.(mockConfig, amplitude)).resolves.toBeUndefined();
+        expect(amplitude.track.mock.calls).toHaveLength(0);
+      } finally {
+        getScope.mockImplementation(originalImplementation);
+      }
+    });
+
     test.each([
       { trackHistoryChanges: undefined },
       { trackHistoryChanges: 'pathOnly' as const },
@@ -671,6 +705,111 @@ describe('pageViewTrackingPlugin', () => {
   });
 
   describe('execute', () => {
+    test('does not convert attribution events into page views during SSR', async () => {
+      mockConfig.pageCounter = 0;
+      const originalDocument = Object.getOwnPropertyDescriptor(global, 'document');
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      const amplitude = createMockBrowserClient();
+
+      Object.defineProperty(global, 'document', { configurable: true, value: undefined });
+      getScope.mockReturnValue(undefined);
+
+      try {
+        const plugin = pageViewTrackingPlugin({ trackOn: 'attribution' });
+        await expect(plugin.setup?.(mockConfig, amplitude)).resolves.toBeUndefined();
+        const event = {
+          event_type: '$identify',
+          user_properties: { $set: { utm_source: 'test' }, $unset: { utm_medium: '-' } },
+        };
+        const result = await plugin.execute?.(event);
+        expect(result).toBe(event);
+        expect(result?.event_type).toBe('$identify');
+        expect(mockConfig.pageCounter).toBe(0);
+        expect(amplitude.track.mock.calls).toHaveLength(0);
+      } finally {
+        if (originalDocument) {
+          Object.defineProperty(global, 'document', originalDocument);
+        }
+        getScope.mockImplementation(originalImplementation);
+      }
+    });
+
+    test('does not register page tracking when a window-like scope lacks history', async () => {
+      mockConfig.pageCounter = 0;
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      getScope.mockReturnValue({ addEventListener: jest.fn() });
+
+      try {
+        const amplitude = createMockBrowserClient();
+        const plugin = pageViewTrackingPlugin({ trackOn: 'attribution' });
+        await expect(plugin.setup?.(mockConfig, amplitude)).resolves.toBeUndefined();
+
+        const event = {
+          event_type: '$identify',
+          user_properties: { $set: { utm_source: 'test' } },
+        };
+        expect(await plugin.execute?.(event)).toBe(event);
+        expect(event.event_type).toBe('$identify');
+        expect(mockConfig.pageCounter).toBe(0);
+        expect(amplitude.track.mock.calls).toHaveLength(0);
+      } finally {
+        getScope.mockImplementation(originalImplementation);
+      }
+    });
+
+    test('keeps empty viewport metrics if the global scope disappears after setup', async () => {
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      const amplitude = createMockBrowserClient();
+      const plugin = pageViewTrackingPlugin({ trackOn: 'attribution' });
+
+      try {
+        await plugin.setup?.(mockConfig, amplitude);
+        getScope.mockReturnValue(undefined);
+
+        const event = await plugin.execute?.({
+          event_type: '$identify',
+          user_properties: {
+            $set: { utm_source: 'amp-test' },
+            $unset: Object.fromEntries(Object.keys(BASE_CAMPAIGN).map((key) => [key, '-'])),
+          },
+        });
+
+        expect(event?.event_type).toBe('[Amplitude] Page Viewed');
+        const properties = event?.event_properties as Record<string, unknown> | undefined;
+        expect(properties?.['[Amplitude] Min Page Y']).toBe(0);
+        expect(properties?.['[Amplitude] Viewport Width']).toBe(0);
+      } finally {
+        getScope.mockImplementation(originalImplementation);
+      }
+    });
+
+    test('does not rewrite attribution when a window-like scope lacks event listeners', async () => {
+      mockConfig.pageCounter = 0;
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      getScope.mockReturnValue({ history: window.history });
+
+      try {
+        const amplitude = createMockBrowserClient();
+        const plugin = pageViewTrackingPlugin({ trackOn: 'attribution' });
+        await expect(plugin.setup?.(mockConfig, amplitude)).resolves.toBeUndefined();
+        const event = {
+          event_type: '$identify',
+          user_properties: { $set: { utm_source: 'test' } },
+        };
+        const result = await plugin.execute?.(event);
+        expect(result).toBe(event);
+        expect(result?.event_type).toBe('$identify');
+        expect(mockConfig.pageCounter).toBe(0);
+        expect(amplitude.track.mock.calls).toHaveLength(0);
+      } finally {
+        getScope.mockImplementation(originalImplementation);
+      }
+    });
+
     test('should track page view on attribution', async () => {
       const amplitude = createMockBrowserClient();
       const plugin = pageViewTrackingPlugin({
@@ -729,76 +868,28 @@ describe('pageViewTrackingPlugin', () => {
       expect(event?.event_type).toBe('[Amplitude] Page Viewed');
     });
 
-    test('should track attribution page view when session storage is unavailable', async () => {
-      // Mock getGlobalScope to return undefined to simulate no global scope
-      const orig = (getGlobalScope as jest.Mock).getMockImplementation();
+    test('does not enrich attribution when the browser scope is unavailable', async () => {
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      getScope.mockReturnValue(undefined);
 
-      (getGlobalScope as jest.Mock).mockReturnValue(undefined);
+      try {
+        const amplitude = createMockBrowserClient();
+        const plugin = pageViewTrackingPlugin({ trackOn: 'attribution' });
+        await plugin.setup?.(mockConfig, amplitude);
 
-      const amplitude = createMockBrowserClient();
+        const event = {
+          event_type: '$identify',
+          user_properties: { $set: { utm_source: 'amp-test' } },
+        };
+        const result = await plugin.execute?.(event);
 
-      const plugin = pageViewTrackingPlugin({
-        trackOn: 'attribution',
-      });
-
-      await plugin.setup?.(mockConfig, amplitude);
-      const event = await plugin.execute?.({
-        event_type: '$identify',
-        user_properties: {
-          $set: {
-            utm_source: 'amp-test',
-          },
-          $setOnce: {
-            initial_dclid: 'EMPTY',
-            initial_fbclid: 'EMPTY',
-            initial_gbraid: 'EMPTY',
-            initial_gclid: 'EMPTY',
-            initial_ko_click_id: 'EMPTY',
-            initial_li_fat_id: 'EMPTY',
-            initial_msclkid: 'EMPTY',
-            initial_wbraid: 'EMPTY',
-            initial_referrer: 'EMPTY',
-            initial_referring_domain: 'EMPTY',
-            initial_rdt_cid: 'EMPTY',
-            initial_ttclid: 'EMPTY',
-            initial_twclid: 'EMPTY',
-            initial_utm_campaign: 'EMPTY',
-            initial_utm_content: 'EMPTY',
-            initial_utm_id: 'EMPTY',
-            initial_utm_medium: 'EMPTY',
-            initial_utm_source: 'amp-test',
-            initial_utm_term: 'EMPTY',
-          },
-          $unset: {
-            dclid: '-',
-            fbclid: '-',
-            gbraid: '-',
-            gclid: '-',
-            ko_click_id: '-',
-            li_fat_id: '-',
-            msclkid: '-',
-            wbraid: '-',
-            referrer: '-',
-            referring_domain: '-',
-            rdt_cid: '-',
-            ttclid: '-',
-            twclid: '-',
-            utm_campaign: '-',
-            utm_content: '-',
-            utm_id: '-',
-            utm_medium: '-',
-            utm_term: '-',
-          },
-        },
-      });
-
-      expect(event?.event_type).toBe('[Amplitude] Page Viewed');
-      expect(event?.event_properties).not.toHaveProperty('[Amplitude] Page View ID');
-      const properties = event?.event_properties as Record<string, unknown> | undefined;
-      expect(properties?.['[Amplitude] Min Page Y']).toBe(0);
-      expect(properties?.['[Amplitude] Viewport Width']).toBe(0);
-      expect(properties?.['[Amplitude] SDK Initialization Offset']).toBe(0);
-      (getGlobalScope as jest.Mock).mockImplementation(orig);
+        expect(result).toBe(event);
+        expect(result?.event_type).toBe('$identify');
+        expect(amplitude.track.mock.calls).toHaveLength(0);
+      } finally {
+        getScope.mockImplementation(originalImplementation);
+      }
     });
 
     test('should track attribution page view when session storage is empty', async () => {
@@ -946,6 +1037,19 @@ describe('pageViewTrackingPlugin', () => {
   });
 
   describe('teardown', () => {
+    test('does not attempt to remove listeners when no global scope is available', async () => {
+      const getScope = getGlobalScope as jest.Mock;
+      const originalImplementation = getScope.getMockImplementation();
+      getScope.mockReturnValue(undefined);
+
+      try {
+        const plugin = pageViewTrackingPlugin();
+        await expect(plugin.teardown?.()).resolves.toBeUndefined();
+      } finally {
+        getScope.mockImplementation(originalImplementation);
+      }
+    });
+
     test('should call remove listeners', async () => {
       const amplitude = createMockBrowserClient();
       const removeEventListener = jest.spyOn(window, 'removeEventListener');
