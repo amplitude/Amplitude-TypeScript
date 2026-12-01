@@ -534,14 +534,15 @@ export class SessionReplay implements AmplitudeSessionReplay {
     this.sessionTargetingMatch = false;
     this.lastShouldRecordDecision = undefined; // Reset targeting decision for new session
     const isSessionChange = previousSessionId !== sessionId;
-    if (isSessionChange && this.config?.semanticCapture?.enabled && this.semanticAdapter) {
-      // Keep rrweb recording through the async config/targeting pass, as it does
-      // without semantic capture. Emit the old session's closing boundary before
-      // flushing its sequence and clearing its beacon buffer.
-      this.useSemanticAdapter((adapter) => adapter.stop('new_session'));
+    const hadActiveRecording = isSessionChange && Boolean(this.recordCancelCallback || this.semanticAdapter);
+    if (hadActiveRecording) {
+      // Close the old rrweb recorder with its semantic boundary. Otherwise its
+      // callback can keep writing old-session mutations after the terminal stop.
+      this.recordingGeneration++;
+      this.stopRecordingEvents('new_session');
     }
     if (previousSessionId) {
-      if (isSessionChange) this.eventCompressor?.flushQueue();
+      if (isSessionChange && !hadActiveRecording) this.eventCompressor?.flushQueue();
       this.sendEvents(previousSessionId);
     }
 
