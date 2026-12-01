@@ -131,6 +131,14 @@ export class SessionReplayPlugin implements EnrichmentPlugin<BrowserClient, Brow
         httpClient: this.options.httpClient ?? config.httpClient,
         handleSendEvents: this.options.handleSendEvents,
         handleFetchConfig: this.options.handleFetchConfig,
+        // Lets SR tell when the restored Analytics session has expired. Not set with
+        // customSessionId, where SR sessions don't follow Analytics sessions.
+        analyticsSessionExpiry: this.options.customSessionId
+          ? undefined
+          : {
+              sessionTimeout: config.sessionTimeout,
+              getLastEventTime: () => this.config?.lastEventTime,
+            },
       };
 
       await this.sessionReplay.init(config.apiKey, this.srInitOptions).promise;

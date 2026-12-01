@@ -133,6 +133,28 @@ describe('SessionReplayPlugin', () => {
       expect(init).toHaveBeenCalledWith('static_key', expect.objectContaining({ deviceId: customDeviceId }));
     });
 
+    test('passes the Analytics session timeout and live last event time to Session Replay', async () => {
+      const plugin = new SessionReplayPlugin();
+      const config = { ...mockConfig, lastEventTime: 1000 } as BrowserConfig;
+      await plugin.setup(config, mockAmplitude);
+      const expiry = init.mock.calls[0][1].analyticsSessionExpiry;
+      expect(expiry?.sessionTimeout).toBe(30 * 60 * 1000);
+      expect(expiry?.getLastEventTime()).toBe(1000);
+
+      // Reads the current value, not the one at setup.
+      config.lastEventTime = 2000;
+      expect(expiry?.getLastEventTime()).toBe(2000);
+
+      await plugin.teardown();
+      expect(expiry?.getLastEventTime()).toBeUndefined();
+    });
+
+    test('does not pass session expiry when using custom session id', async () => {
+      const plugin = new SessionReplayPlugin({ customSessionId: () => 'custom' });
+      await plugin.setup(mockConfig, mockAmplitude);
+      expect(init).toHaveBeenCalledWith('static_key', expect.objectContaining({ analyticsSessionExpiry: undefined }));
+    });
+
     test('forwards the local semantic createCapture callback without invoking it', async () => {
       const factory = jest.fn(() => {
         throw new Error('only the replay host invokes the factory');

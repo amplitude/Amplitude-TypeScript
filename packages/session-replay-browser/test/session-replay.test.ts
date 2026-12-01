@@ -3685,6 +3685,183 @@ describe('SessionReplay', () => {
       );
     });
   });
+  describe('analytics session expiry', () => {
+    const SESSION_TIMEOUT = 30 * 60 * 1000;
+    const startTimeKey = `AMP_SR_START_${apiKey.substring(0, 10)}_123`;
+    let lastEventTime: number | undefined;
+
+    const initWithExpiry = async () => {
+      await sessionReplay.init(apiKey, {
+        ...mockOptions,
+        analyticsSessionExpiry: { sessionTimeout: SESSION_TIMEOUT, getLastEventTime: () => lastEventTime },
+      }).promise;
+      if (!sessionReplay.eventsManager || !sessionReplay.config) {
+        throw new Error('Did not call init');
+      }
+      return { eventsManager: sessionReplay.eventsManager, config: sessionReplay.config };
+    };
+
+    beforeEach(() => {
+      globalThis.localStorage.clear();
+      lastEventTime = undefined;
+    });
+
+    describe('initialize', () => {
+      test('does not record when the session has expired', async () => {
+        await initWithExpiry();
+        lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
+        const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
+        await sessionReplay.initialize();
+        expect(recordEventsSpy).not.toHaveBeenCalled();
+        expect(mockLoggerProvider.log).toHaveBeenCalledWith(
+          'Session 123 has expired, waiting for a new session before recording.',
+        );
+      });
+
+      test('records when the last event is within the session timeout', async () => {
+        await initWithExpiry();
+        lastEventTime = Date.now() - SESSION_TIMEOUT + 1000;
+        const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
+        await sessionReplay.initialize();
+        expect(recordEventsSpy).toHaveBeenCalled();
+      });
+
+      test('records when there is no last event time', async () => {
+        await initWithExpiry();
+        lastEventTime = undefined;
+        const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
+        await sessionReplay.initialize();
+        expect(recordEventsSpy).toHaveBeenCalled();
+      });
+
+      test('records when config is missing', async () => {
+        await initWithExpiry();
+        lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
+        sessionReplay.config = undefined;
+        const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
+        await sessionReplay.initialize();
+        expect(recordEventsSpy).toHaveBeenCalled();
+      });
+
+      test('starts recording once setSessionId brings a new session', async () => {
+        await initWithExpiry();
+        lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
+        const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
+        await sessionReplay.initialize();
+        expect(recordEventsSpy).not.toHaveBeenCalled();
+
+        // The Analytics SDK clears lastEventTime when it starts the new session.
+        lastEventTime = undefined;
+        await sessionReplay.setSessionId(456).promise;
+        expect(recordEventsSpy).toHaveBeenCalled();
+      });
+    });
+
+    describe('min duration clock', () => {
+      test('restarts the clock when the session has expired, so the batch is held', async () => {
+        const { eventsManager, config } = await initWithExpiry();
+        const sendMock = jest.fn();
+        eventsManager.sendCurrentSequenceEvents = sendMock;
+        config.minSessionDurationMs = 3000;
+        // Started hours ago: without the expiry check this would pass the gate at once.
+        sessionReplay.sessionStartTime = Date.now() - 5 * 60 * 60 * 1000;
+        lastEventTime = Date.now() - 4 * 60 * 60 * 1000;
+
+        const before = Date.now();
+        sessionReplay.sendEvents();
+
+        expect(sendMock).not.toHaveBeenCalled();
+        expect(sessionReplay.sessionStartTime).toBeGreaterThanOrEqual(before);
+        expect(Number(globalThis.localStorage.getItem(startTimeKey))).toBe(sessionReplay.sessionStartTime);
+        expect(mockLoggerProvider.log).toHaveBeenCalledWith(
+          'Session 123 expired, restarting the minimum duration clock.',
+        );
+      });
+
+      test('restarts the clock in memory only when there is no current session id', async () => {
+        const { eventsManager, config } = await initWithExpiry();
+        const sendMock = jest.fn();
+        eventsManager.sendCurrentSequenceEvents = sendMock;
+        config.minSessionDurationMs = 3000;
+        sessionReplay.sessionStartTime = Date.now() - 5 * 60 * 60 * 1000;
+        lastEventTime = Date.now() - 4 * 60 * 60 * 1000;
+        sessionReplay.identifiers = undefined;
+        sessionReplay.getDeviceId = jest.fn().mockReturnValue('1a2b3c');
+        const storedBefore = globalThis.localStorage.getItem(startTimeKey);
+
+        const before = Date.now();
+        sessionReplay.sendEvents(123);
+
+        expect(sendMock).not.toHaveBeenCalled();
+        expect(sessionReplay.sessionStartTime).toBeGreaterThanOrEqual(before);
+        expect(globalThis.localStorage.getItem(startTimeKey)).toBe(storedBefore);
+      });
+
+      test('restarts only once per expiry, then passes after the threshold', async () => {
+        const { eventsManager, config } = await initWithExpiry();
+        const sendMock = jest.fn();
+        eventsManager.sendCurrentSequenceEvents = sendMock;
+        config.minSessionDurationMs = 3000;
+        lastEventTime = Date.now() - 4 * 60 * 60 * 1000;
+        // Already restarted after the expiry point (e.g. user came back and only scrolls).
+        const restartedAt = Date.now() - 5000;
+        sessionReplay.sessionStartTime = restartedAt;
+
+        sessionReplay.sendEvents();
+
+        expect(sessionReplay.sessionStartTime).toBe(restartedAt);
+        expect(sendMock).toHaveBeenCalledWith({ sessionId: 123, deviceId: '1a2b3c' });
+      });
+
+      test('does not restart the clock while the session is active', async () => {
+        const { eventsManager, config } = await initWithExpiry();
+        const sendMock = jest.fn();
+        eventsManager.sendCurrentSequenceEvents = sendMock;
+        config.minSessionDurationMs = 3000;
+        const startedAt = Date.now() - 60 * 60 * 1000;
+        sessionReplay.sessionStartTime = startedAt;
+        lastEventTime = Date.now() - 60 * 1000;
+
+        sessionReplay.sendEvents();
+
+        expect(sessionReplay.sessionStartTime).toBe(startedAt);
+        expect(sendMock).toHaveBeenCalled();
+      });
+
+      test('does not restart the clock without analyticsSessionExpiry (standalone SDK)', async () => {
+        await sessionReplay.init(apiKey, mockOptions).promise;
+        if (!sessionReplay.eventsManager || !sessionReplay.config) {
+          throw new Error('Did not call init');
+        }
+        const sendMock = jest.fn();
+        sessionReplay.eventsManager.sendCurrentSequenceEvents = sendMock;
+        sessionReplay.config.minSessionDurationMs = 3000;
+        const startedAt = Date.now() - 5 * 60 * 60 * 1000;
+        sessionReplay.sessionStartTime = startedAt;
+
+        sessionReplay.sendEvents();
+
+        expect(sessionReplay.sessionStartTime).toBe(startedAt);
+        expect(sendMock).toHaveBeenCalled();
+      });
+
+      test('drops the leftover of an expired session when Analytics starts a new one', async () => {
+        const { eventsManager, config } = await initWithExpiry();
+        const sendMock = jest.fn();
+        eventsManager.sendCurrentSequenceEvents = sendMock;
+        config.minSessionDurationMs = 3000;
+        sessionReplay.sessionStartTime = Date.now() - 5 * 60 * 60 * 1000;
+        // The Analytics SDK notifies plugins of the new session before it clears lastEventTime.
+        lastEventTime = Date.now() - 4 * 60 * 60 * 1000;
+
+        await sessionReplay.setSessionId(456).promise;
+
+        expect(sendMock).not.toHaveBeenCalledWith(expect.objectContaining({ sessionId: 123 }));
+        // Verdict false → late batches for session 123 get 'drop' from getSendDecision.
+        expect((sessionReplay as any).pastSessionGateVerdicts.get('123')).toBe(false);
+      });
+    });
+  });
   describe('stopRecordingEvents', () => {
     test('it should catch errors as warnings', async () => {
       await sessionReplay.init(apiKey, mockOptions).promise;

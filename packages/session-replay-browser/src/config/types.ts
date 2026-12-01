@@ -419,6 +419,20 @@ export interface SessionReplayLocalConfig extends IConfig {
    * but for the config GET. The URL passed to the callback already respects `configServerUrl`.
    */
   handleFetchConfig?: SessionReplayFetchConfigHandler;
+  /**
+   * @internal Set by `@amplitude/plugin-session-replay-browser`. Lets the SDK tell when the
+   * Analytics session it records under has expired, using the same rule as the Analytics SDK
+   * (`now - lastEventTime > sessionTimeout`). Standalone callers manage their own session ids
+   * and should leave this unset; without it, session expiry is never checked.
+   */
+  analyticsSessionExpiry?: AnalyticsSessionExpiry;
+}
+
+export interface AnalyticsSessionExpiry {
+  /** The Analytics SDK's session timeout in milliseconds. */
+  sessionTimeout: number;
+  /** Returns the Analytics SDK's last event time, or undefined when it has none. */
+  getLastEventTime: () => number | undefined;
 }
 
 export interface FlushIntervalConfig {
