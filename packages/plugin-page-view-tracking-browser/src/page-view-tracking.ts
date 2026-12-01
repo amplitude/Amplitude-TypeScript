@@ -134,36 +134,36 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
       isTracking = true;
       // Freeze the navigation-to-init offset now, including when the first page view is deferred.
       getSdkInitializationOffset(localConfig.apiKey);
-      if (typeof globalScope?.addEventListener === 'function' && globalScope.history) {
-        // init session storage
-        try {
-          sessionStorage = new BrowserStorage<PageViewSessionStorage>(globalScope.sessionStorage);
-        } catch (error) {
-          /* istanbul ignore next */
-          loggerProvider?.debug('sessionStorage is not available in this environment.');
-        }
-
-        globalScope.addEventListener('popstate', handlePageChange);
-
+      // The setup guard already verified the required browser APIs.
+      const browserScope = globalScope as NonNullable<typeof globalScope>;
+      // init session storage
+      try {
+        sessionStorage = new BrowserStorage<PageViewSessionStorage>(browserScope.sessionStorage);
+      } catch (error) {
         /* istanbul ignore next */
-        // There is no global browser listener for changes to history, so we have
-        // to modify pushState and replaceState directly.
-        // https://stackoverflow.com/a/64927639
-        (['pushState', 'replaceState'] as const).forEach((method) => {
-          // eslint-disable-next-line @typescript-eslint/unbound-method
-          globalScope.history[method] = new Proxy(globalScope.history[method], {
-            apply: (target, thisArg, args: Parameters<History['pushState']>) => {
-              const prevUrl = location.href;
-              const result = target.apply(thisArg, args);
-              // Routers also replace state during hydration without navigating.
-              if (isTracking && (method === 'pushState' || location.href !== prevUrl)) {
-                handlePageChange();
-              }
-              return result;
-            },
-          });
-        });
+        loggerProvider?.debug('sessionStorage is not available in this environment.');
       }
+
+      browserScope.addEventListener('popstate', handlePageChange);
+
+      /* istanbul ignore next */
+      // There is no global browser listener for changes to history, so we have
+      // to modify pushState and replaceState directly.
+      // https://stackoverflow.com/a/64927639
+      (['pushState', 'replaceState'] as const).forEach((method) => {
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        browserScope.history[method] = new Proxy(browserScope.history[method], {
+          apply: (target, thisArg, args: Parameters<History['pushState']>) => {
+            const prevUrl = location.href;
+            const result = target.apply(thisArg, args);
+            // Routers also replace state during hydration without navigating.
+            if (isTracking && (method === 'pushState' || location.href !== prevUrl)) {
+              handlePageChange();
+            }
+            return result;
+          },
+        });
+      });
 
       if (shouldTrackOnPageLoad()) {
         loggerProvider.log('Tracking page view event');

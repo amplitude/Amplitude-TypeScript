@@ -7,6 +7,23 @@ import { FILE_EXTENSION, FILE_NAME, LINK_ID, LINK_TEXT, LINK_URL } from '../../s
 describe('fileDownloadTracking', () => {
   let amplitude = createAmplitudeMock();
 
+  test('skips tracking setup when document is unavailable', async () => {
+    const originalDocument = Object.getOwnPropertyDescriptor(global, 'document');
+    Object.defineProperty(global, 'document', { configurable: true, value: undefined });
+
+    try {
+      const plugin = fileDownloadTracking();
+      await expect(plugin.setup?.(createConfigurationMock(), amplitude)).resolves.toBeUndefined();
+      expect(amplitude.track).not.toHaveBeenCalled();
+    } finally {
+      if (originalDocument) {
+        Object.defineProperty(global, 'document', originalDocument);
+      } else {
+        Reflect.deleteProperty(global, 'document');
+      }
+    }
+  });
+
   test('does not throw when a server-like global has no addEventListener', async () => {
     const originalReadyState = document.readyState;
     const originalAddEventListener = window.addEventListener;
