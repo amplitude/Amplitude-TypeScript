@@ -835,6 +835,7 @@ describe('SessionReplayTrackDestination', () => {
 
   describe('handleOtherResponse', () => {
     test('should keep the stored record instead of completing when retries are exhausted', async () => {
+      const onRetryExhausted = jest.fn().mockResolvedValue(undefined);
       const trackDestination = new SessionReplayTrackDestination({ loggerProvider: mockLoggerProvider });
       const completeRequest = jest.spyOn(trackDestination, 'completeRequest');
       const context: SessionReplayDestinationContext = {
@@ -848,10 +849,13 @@ describe('SessionReplayTrackDestination', () => {
         serverZone: ServerZone.US,
         type: 'replay',
         onComplete: mockOnComplete,
+        onRetryExhausted,
       };
       await trackDestination.handleOtherResponse(context);
       expect(completeRequest).not.toHaveBeenCalled();
       expect(mockOnComplete).not.toHaveBeenCalled();
+      // The store counts the failure so a batch that keeps failing is eventually dropped.
+      expect(onRetryExhausted).toHaveBeenCalledTimes(1);
       // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(mockLoggerProvider.warn).toHaveBeenCalledWith(
         'Session replay event batch exceeded retry count; keeping it stored to retry on the next page load (session id 123)',
@@ -1315,6 +1319,31 @@ describe('SessionReplayTrackDestination', () => {
 
       // Flag is consumed.
       expect((trackDestination as any).mergeOnNextFlush).toBe(false);
+    });
+
+    test('merged onRetryExhausted fans out to every source batch that has one', async () => {
+      const trackDestination = new SessionReplayTrackDestination({ loggerProvider: mockLoggerProvider });
+      const sendSpy = jest.spyOn(trackDestination, 'send').mockResolvedValue(undefined);
+
+      const onRetryExhaustedA = jest.fn().mockResolvedValue(undefined);
+      const onRetryExhaustedC = jest.fn().mockResolvedValue(undefined);
+      // Batches without a stored record (e.g. a released held batch) have no callback; they
+      // can be first in the merge or in between.
+      trackDestination.queue = [
+        baseCtx({ events: ['x1'] }),
+        baseCtx({ events: ['a1'], onRetryExhausted: onRetryExhaustedA }),
+        baseCtx({ events: ['b1'] }),
+        baseCtx({ events: ['c1'], onRetryExhausted: onRetryExhaustedC }),
+      ];
+      (trackDestination as any).mergeOnNextFlush = true;
+
+      await trackDestination.flush(true);
+
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      const merged = sendSpy.mock.calls[0][0];
+      await merged.onRetryExhausted?.();
+      expect(onRetryExhaustedA).toHaveBeenCalledTimes(1);
+      expect(onRetryExhaustedC).toHaveBeenCalledTimes(1);
     });
 
     test('different sessions are kept as separate POSTs', async () => {
@@ -2184,13 +2213,18 @@ describe('SessionReplayTrackDestination', () => {
       });
       const completeSpy = jest.spyOn(trackDestination, 'completeRequest');
       const onComplete = jest.fn();
+      const onRetryExhausted = jest.fn().mockResolvedValue(undefined);
       const resolve = jest.fn();
-      (trackDestination as any).pendingWorkerRequests.set('1', { context: { ...mockContext, onComplete }, resolve });
+      (trackDestination as any).pendingWorkerRequests.set('1', {
+        context: { ...mockContext, onComplete, onRetryExhausted },
+        resolve,
+      });
 
       mockWorker.onmessage?.({ data: { type: 'complete', id: '1', retryExhausted: true } } as MessageEvent);
 
       expect(completeSpy).not.toHaveBeenCalled();
       expect(onComplete).not.toHaveBeenCalled();
+      expect(onRetryExhausted).toHaveBeenCalledTimes(1);
       expect(resolve).toHaveBeenCalled();
       expect((trackDestination as any).pendingWorkerRequests.size).toBe(0);
     });

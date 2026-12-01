@@ -39,6 +39,7 @@ describe('createEventsManager', () => {
     storeCurrentSequence: jest.fn(),
     getSequencesToSend: jest.fn(),
     cleanUpSessionEventsStore: jest.fn().mockResolvedValue(undefined),
+    markRetryExhausted: jest.fn().mockResolvedValue(undefined),
     addEventToCurrentSequence: jest.fn(),
     initialize: jest.fn(),
     storeSendingEvents: jest.fn(),
@@ -114,6 +115,42 @@ describe('createEventsManager', () => {
           serverZone: 'US',
         }),
       );
+    });
+
+    test('should send a stored sequence with the device id it was first sent with', async () => {
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([
+        { events: [mockEventString], sequenceId: 1, sessionId: 123, deviceId: 'original-device' },
+        { events: [mockEventString], sequenceId: 2, sessionId: 456 },
+      ]);
+      const eventsManager = await createEventsManager<'replay'>({
+        config,
+        type: 'replay',
+        storeType: 'idb',
+      });
+      await eventsManager.sendStoredEvents({ deviceId: 'current-device' });
+      jest.runAllTimers();
+      const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
+      const mockSendEventsList = trackDestinationInstance.sendEventsList;
+      expect(mockSendEventsList).toHaveBeenCalledTimes(2);
+      expect(mockSendEventsList).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: 123, deviceId: 'original-device' }),
+      );
+      // A record without a device id (written by an older SDK version) falls back to the current one.
+      expect(mockSendEventsList).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: 456, deviceId: 'current-device' }),
+      );
+    });
+
+    test('wires onRetryExhausted to the store that holds the sequence', async () => {
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([
+        { events: [mockEventString], sequenceId: 5, sessionId: 123 },
+      ]);
+      const eventsManager = await createEventsManager<'replay'>({ config, type: 'replay', storeType: 'idb' });
+      await eventsManager.sendStoredEvents({ deviceId: '1a2b3c' });
+      const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
+      const { onRetryExhausted } = (trackDestinationInstance.sendEventsList as jest.Mock).mock.calls[0][0];
+      await onRetryExhausted();
+      expect(mockIDBStore.markRetryExhausted).toHaveBeenCalledWith(123, 5);
     });
 
     test('should not send if no events', async () => {
@@ -368,7 +405,7 @@ describe('createEventsManager', () => {
           // ignore
         })
         .finally(() => {
-          expect(mockIDBStore.addEventToCurrentSequence).toHaveBeenCalledWith(123, mockEventString);
+          expect(mockIDBStore.addEventToCurrentSequence).toHaveBeenCalledWith(123, mockEventString, '1a2b3c');
           const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
           const mockSendEventsList = trackDestinationInstance.sendEventsList;
           expect(mockSendEventsList).toHaveBeenCalledTimes(1);
@@ -402,7 +439,7 @@ describe('createEventsManager', () => {
           // ignore
         })
         .finally(() => {
-          expect(mockIDBStore.addEventToCurrentSequence).toHaveBeenCalledWith(123, mockEventString);
+          expect(mockIDBStore.addEventToCurrentSequence).toHaveBeenCalledWith(123, mockEventString, '1a2b3c');
           const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
           const mockSendEventsList = trackDestinationInstance.sendEventsList;
           expect(mockSendEventsList).not.toHaveBeenCalled();
@@ -444,7 +481,7 @@ describe('createEventsManager', () => {
           // ignore
         })
         .finally(() => {
-          expect(mockIDBStore.storeCurrentSequence).toHaveBeenCalledWith(123);
+          expect(mockIDBStore.storeCurrentSequence).toHaveBeenCalledWith(123, '1a2b3c');
           const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
           const mockSendEventsList = trackDestinationInstance.sendEventsList;
           expect(mockSendEventsList).toHaveBeenCalledTimes(1);
@@ -478,7 +515,7 @@ describe('createEventsManager', () => {
           // ignore
         })
         .finally(() => {
-          expect(mockIDBStore.storeCurrentSequence).toHaveBeenCalledWith(123);
+          expect(mockIDBStore.storeCurrentSequence).toHaveBeenCalledWith(123, '1a2b3c');
           const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
           const mockSendEventsList = trackDestinationInstance.sendEventsList;
           expect(mockSendEventsList).toHaveBeenCalledTimes(1);
@@ -811,6 +848,44 @@ describe('createEventsManager', () => {
       expect(trackDestinationInstance.sendEventsList).toHaveBeenCalledWith(
         expect.objectContaining({ events: [mockEventString], sessionId: 123, deviceId: '1a2b3c' }),
       );
+    });
+
+    test('drains IDB sequences with their stored device id when one is present', async () => {
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValueOnce([
+        { events: [mockEventString], sequenceId: 7, sessionId: 99, deviceId: 'original-device' },
+      ]);
+      (mockIDBStore.addEventToCurrentSequence as jest.Mock).mockResolvedValue(undefined);
+
+      const eventsManager = await createEventsManager<'replay'>({ config, type: 'replay', storeType: 'idb' });
+      eventsManager.addEvent({ event: { type: 'replay', data: mockEventString }, sessionId: 123, deviceId: '1a2b3c' });
+
+      capturedOnPersistentFailure?.();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
+      expect(trackDestinationInstance.sendEventsList).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: 99, deviceId: 'original-device' }),
+      );
+    });
+
+    test('a batch sent before the fallback still cleans up its IDB record, not a memory-store one', async () => {
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValueOnce([
+        { events: [mockEventString], sequenceId: 1, sessionId: 123 },
+      ]);
+      const eventsManager = await createEventsManager<'replay'>({ config, type: 'replay', storeType: 'idb' });
+      await eventsManager.sendStoredEvents({ deviceId: '1a2b3c' });
+      const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
+      const { onComplete } = (trackDestinationInstance.sendEventsList as jest.Mock).mock.calls[0][0];
+
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValueOnce([]);
+      capturedOnPersistentFailure?.();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Sequence ids overlap between stores; the callback must target the store the record is in.
+      await onComplete();
+      expect(mockIDBStore.cleanUpSessionEventsStore).toHaveBeenCalledWith(123, 1);
     });
 
     test('skips IDB drain when no deviceId is known yet', async () => {

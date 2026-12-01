@@ -582,6 +582,8 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
         }
         const prevOnComplete = current.onComplete;
         const ctxOnComplete = ctx.onComplete;
+        const prevOnRetryExhausted = current.onRetryExhausted;
+        const ctxOnRetryExhausted = ctx.onRetryExhausted;
         current.events = current.events.concat(ctx.events);
         currentBytes += ctxBytes;
         current.onComplete = async () => {
@@ -590,6 +592,10 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
           // `void context.onComplete()` — a rejection from `Promise.all` would surface
           // as an unhandled rejection. Errors stay encapsulated in the source callbacks.
           await Promise.allSettled([prevOnComplete(), ctxOnComplete()]);
+        };
+        // Same fan-out when the merged request is kept, so every source record is counted.
+        current.onRetryExhausted = async () => {
+          await Promise.allSettled([prevOnRetryExhausted?.(), ctxOnRetryExhausted?.()]);
         };
       }
       flushCurrent();
@@ -1000,9 +1006,12 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
    * failed with a transient error: deleting the record then loses data that was never
    * delivered, and if the batch held the full snapshot the whole replay plays back blank.
    * Re-sending a batch the server did receive is safe because the server deduplicates.
+   * onRetryExhausted lets the store drop a batch that keeps failing this way
+   * (MAX_RETRY_EXHAUSTED_COUNT).
    */
   private keepForNextPageLoad({ context, err }: { context: SessionReplayDestinationContext; err: string }) {
     this.loggerProvider.warn(`${err} (session id ${context.sessionId})`);
+    void context.onRetryExhausted?.();
   }
 
   completeRequest({

@@ -90,7 +90,12 @@ export const createEventsManager = async <Type extends EventType>({
     if (sequences && lastKnownDeviceId) {
       const deviceId = lastKnownDeviceId;
       sequences.forEach((seq) => {
-        sendEventsList({ sequenceId: seq.sequenceId, events: seq.events, sessionId: seq.sessionId, deviceId });
+        sendEventsList({
+          sequenceId: seq.sequenceId,
+          events: seq.events,
+          sessionId: seq.sessionId,
+          deviceId: seq.deviceId ?? deviceId,
+        });
       });
     }
   };
@@ -225,6 +230,9 @@ export const createEventsManager = async <Type extends EventType>({
         });
     }
 
+    // Bind the store this batch's record lives in: a mid-page fallback to the memory store
+    // reassigns `store`, and its sequence ids overlap with the IDB store's.
+    const sequenceStore = store;
     trackDestination.sendEventsList({
       events: events,
       sessionId: sessionId,
@@ -236,8 +244,11 @@ export const createEventsManager = async <Type extends EventType>({
       version: config.version,
       type,
       onComplete: async () => {
-        await store.cleanUpSessionEventsStore(sessionId, sequenceId);
+        await sequenceStore.cleanUpSessionEventsStore(sessionId, sequenceId);
         return;
+      },
+      onRetryExhausted: async () => {
+        await sequenceStore.markRetryExhausted(sessionId, sequenceId);
       },
     });
   };
@@ -266,7 +277,7 @@ export const createEventsManager = async <Type extends EventType>({
     // pushed after this point are NOT considered sent and remain in the beacon buffer.
     const snapshotAbsIdx = nextBeaconIdx;
     store
-      .storeCurrentSequence(sessionId)
+      .storeCurrentSequence(sessionId, deviceId)
       .then((currentSequence) => {
         // Inside the .then so batches held by earlier, still-pending addEvent calls are
         // already in heldBySession, and they are queued ahead of the current sequence.
@@ -306,7 +317,9 @@ export const createEventsManager = async <Type extends EventType>({
         sequenceId: sequence.sequenceId,
         events: sequence.events,
         sessionId: sequence.sessionId,
-        deviceId,
+        // The device id the batch was first sent with keeps its original replay id. Records
+        // from older SDK versions (and batches promoted from another tab) have none.
+        deviceId: sequence.deviceId ?? deviceId,
       });
     });
   };
@@ -330,7 +343,7 @@ export const createEventsManager = async <Type extends EventType>({
     const absIdx = nextBeaconIdx++;
     beaconBuffer.push({ sessionId, idx: absIdx, data: event.data });
     store
-      .addEventToCurrentSequence(sessionId, event.data)
+      .addEventToCurrentSequence(sessionId, event.data, deviceId)
       .then((sequenceToSend) => {
         if (decision === 'send') {
           // First event recorded after the session passed the gate: send what was held

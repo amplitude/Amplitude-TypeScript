@@ -4,6 +4,7 @@ import { ILogger } from '@amplitude/analytics-core';
 import { IDBPDatabase } from 'idb';
 import * as EventsIDBStore from '../src/events/events-idb-store';
 import { SessionReplayDB, SessionReplayEventsIDBStore } from '../src/events/events-idb-store';
+import { MAX_RETRY_EXHAUSTED_COUNT } from '../src/constants';
 
 type MockedLogger = jest.Mocked<ILogger>;
 
@@ -200,6 +201,30 @@ describe('SessionReplayEventsIDBStore', () => {
         events: [mockEventString, mockEventString],
       });
     });
+    test('persists the device id with the stored sequence and returns it on the next read', async () => {
+      const eventsStorage = await SessionReplayEventsIDBStore.new('replay', {
+        apiKey,
+        loggerProvider: mockLoggerProvider,
+      });
+      await eventsStorage?.addEventToCurrentSequence(123, mockEventString, 'device-a');
+
+      const sequenceData = await eventsStorage?.storeCurrentSequence(123, 'device-a');
+      expect(sequenceData).toEqual({
+        sessionId: 123,
+        sequenceId: 1,
+        events: [mockEventString],
+        deviceId: 'device-a',
+      });
+
+      // A fresh store instance stands in for the next page load.
+      const nextPageLoadStorage = await SessionReplayEventsIDBStore.new('replay', {
+        apiKey,
+        loggerProvider: mockLoggerProvider,
+      });
+      expect(await nextPageLoadStorage?.getSequencesToSend()).toEqual([
+        { sessionId: 123, sequenceId: 1, events: [mockEventString], deviceId: 'device-a' },
+      ]);
+    });
     test('should return undefined if there is no current sequence data', async () => {
       const eventsStorage = await SessionReplayEventsIDBStore.new('replay', {
         apiKey,
@@ -299,6 +324,21 @@ describe('SessionReplayEventsIDBStore', () => {
       expect(eventsToSend).toEqual({ sessionId: 123, events: [mockEventString], sequenceId: 1 });
       const allSessionCurrentSequence = await eventsStorage?.getCurrentSequenceEvents(123);
       expect(allSessionCurrentSequence).toEqual([{ events: [mockEventString2], sessionId: 123 }]);
+    });
+
+    test('persists the device id with a split-off sequence', async () => {
+      const eventsStorage = await SessionReplayEventsIDBStore.new('replay', {
+        apiKey,
+        loggerProvider: mockLoggerProvider,
+      });
+      eventsStorage!.shouldSplitEventsList = jest.fn().mockReturnValue(true);
+
+      await eventsStorage?.addEventToCurrentSequence(123, mockEventString, 'device-a');
+      const eventsToSend = await eventsStorage?.addEventToCurrentSequence(123, mockEventString2, 'device-a');
+      expect(eventsToSend).toEqual({ sessionId: 123, events: [mockEventString], sequenceId: 1, deviceId: 'device-a' });
+      expect(await eventsStorage?.getSequencesToSend()).toEqual([
+        { sessionId: 123, events: [mockEventString], sequenceId: 1, deviceId: 'device-a' },
+      ]);
     });
 
     // SR-4284: shouldSplitEventsList can return true with an empty buffer when a
@@ -558,6 +598,55 @@ describe('SessionReplayEventsIDBStore', () => {
       });
 
       await eventsStorage?.cleanUpSessionEventsStore(0, 1);
+      expect(mockLoggerProvider.warn).toHaveBeenCalled();
+    });
+  });
+
+  describe('markRetryExhausted', () => {
+    test('keeps the sequence until its retries have run out MAX_RETRY_EXHAUSTED_COUNT times, then drops it', async () => {
+      const eventsStorage = await SessionReplayEventsIDBStore.new('replay', {
+        apiKey,
+        loggerProvider: mockLoggerProvider,
+      });
+      await eventsStorage?.addEventToCurrentSequence(123, mockEventString, 'device-a');
+      await eventsStorage?.storeCurrentSequence(123, 'device-a');
+      const kept = [{ sessionId: 123, sequenceId: 1, events: [mockEventString], deviceId: 'device-a' }];
+
+      for (let i = 1; i < MAX_RETRY_EXHAUSTED_COUNT; i++) {
+        await eventsStorage?.markRetryExhausted(123, 1);
+        // Still stored, unchanged, for the next page load.
+        expect(await eventsStorage?.getSequencesToSend()).toEqual(kept);
+      }
+
+      await eventsStorage?.markRetryExhausted(123, 1);
+      expect(await eventsStorage?.getSequencesToSend()).toEqual([]);
+      expect(mockLoggerProvider.warn).toHaveBeenCalledWith(
+        `Dropping session replay event batch after its retries ran out ${MAX_RETRY_EXHAUSTED_COUNT} times (session id 123)`,
+      );
+    });
+    test('does nothing for a missing record or no sequence id', async () => {
+      const eventsStorage = await SessionReplayEventsIDBStore.new('replay', {
+        apiKey,
+        loggerProvider: mockLoggerProvider,
+      });
+      await eventsStorage?.storeSendingEvents(123, [mockEventString]);
+      await eventsStorage?.markRetryExhausted(123);
+      await eventsStorage?.markRetryExhausted(123, 99);
+      expect(await eventsStorage?.getSequencesToSend()).toEqual([
+        { sessionId: 123, sequenceId: 1, events: [mockEventString] },
+      ]);
+      expect(mockLoggerProvider.warn).not.toHaveBeenCalled();
+    });
+    test('should catch errors', async () => {
+      const db = mockStoreForError();
+      (db as unknown as { transaction: jest.Mock }).transaction = jest.fn(() => {
+        throw new Error('transaction error');
+      });
+      const eventsStorage = await SessionReplayEventsIDBStore.new('replay', {
+        apiKey,
+        loggerProvider: mockLoggerProvider,
+      });
+      await eventsStorage?.markRetryExhausted(123, 1);
       expect(mockLoggerProvider.warn).toHaveBeenCalled();
     });
   });
