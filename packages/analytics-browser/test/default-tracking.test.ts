@@ -579,6 +579,25 @@ describe('getPageViewTrackingConfig', () => {
     expect(config.trackHistoryChanges).toBe('all');
     expect(config.eventType).toBe('Page View');
   });
+
+  test('should default trackReplaceState to undefined (disabled)', () => {
+    expect(getPageViewTrackingConfig({ defaultTracking: { pageViews: true } }).trackReplaceState).toBeUndefined();
+    expect(
+      getPageViewTrackingConfig({ defaultTracking: { pageViews: { trackHistoryChanges: 'all' } } }).trackReplaceState,
+    ).toBeUndefined();
+  });
+
+  test('should pass through trackReplaceState', () => {
+    const config = getPageViewTrackingConfig({
+      defaultTracking: {
+        pageViews: {
+          trackReplaceState: true,
+        },
+      },
+    });
+
+    expect(config.trackReplaceState).toBe(true);
+  });
 });
 
 describe('getAttributionTrackingConfig', () => {

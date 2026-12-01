@@ -1,6 +1,7 @@
 export interface PageTrackingOptions {
   trackOn?: PageTrackingTrackOn;
   trackHistoryChanges?: PageTrackingHistoryChanges;
+  trackReplaceState?: boolean;
   eventType?: string;
   pageCounter?: number;
 }

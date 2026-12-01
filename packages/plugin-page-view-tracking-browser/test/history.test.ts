@@ -52,7 +52,8 @@ describe('page view history tracking', () => {
 
   const install = async (options: Options = {}, apiKey = config.apiKey) => {
     const client = createMockBrowserClient();
-    const plugin = pageViewTrackingPlugin(options);
+    // replaceState tracking is opt-in; most of these tests exercise it.
+    const plugin = pageViewTrackingPlugin({ trackReplaceState: true, ...options });
     plugins.push(plugin);
     await plugin.setup?.({ ...config, apiKey }, client);
     return { client, plugin };
@@ -95,6 +96,35 @@ describe('page view history tracking', () => {
       expect(window.history.state).toEqual({ route: true });
     },
   );
+
+  test.each([undefined, false] as const)(
+    'does not track or wrap replaceState when trackReplaceState is %s, but still tracks pushState',
+    async (trackReplaceState) => {
+      const { client } = await install({ trackReplaceState });
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      expect(window.history.replaceState).toBe(originalReplaceState);
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      expect(window.history.pushState).not.toBe(originalPushState);
+
+      window.history.replaceState({ route: true }, '', '/settings');
+      await settle();
+      expect(locations(client)).toEqual(['http://localhost/home']);
+      expect(window.history.state).toEqual({ route: true });
+
+      window.history.pushState(null, '', '/next');
+      await settle();
+      expect(locations(client)).toEqual(['http://localhost/home', 'http://localhost/next']);
+    },
+  );
+
+  test('tracks replaceState only when trackReplaceState is true', async () => {
+    const { client } = await install({ trackReplaceState: true });
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    expect(window.history.replaceState).not.toBe(originalReplaceState);
+    window.history.replaceState(null, '', '/settings');
+    await settle();
+    expect(locations(client)).toEqual(['http://localhost/home', 'http://localhost/settings']);
+  });
 
   test('ignores hydration, state-only, omitted, null, and unchanged URLs', async () => {
     const trackOn = jest.fn(() => true);

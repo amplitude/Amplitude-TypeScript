@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>URL Change Test Page</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 20px;
+        background: white;
+        font-family: sans-serif;
+      }
+
+      h1 {
+        margin-bottom: 20px;
+      }
+
+      ul {
+        padding-left: 20px;
+      }
+
+      li {
+        margin-bottom: 12px;
+      }
+
+      #current-url {
+        font-family: monospace;
+        background: #f0f0f0;
+        padding: 2px 6px;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>URL Change Test Page</h1>
+    <p>Current URL: <span id="current-url"></span></p>
+
+    <ul>
+      <li>
+        <a href="#" id="reload-link">Reload the current page</a>
+        (full <code>location.reload()</code>)
+      </li>
+      <li>
+        <a href="#" id="replace-state-link">Change URL with replaceState</a>
+        (<code>history.replaceState</code>, no page load)
+      </li>
+    </ul>
+
+    <script type="module">
+      import * as amplitude from '@amplitude/analytics-browser';
+
+      window.amplitude = amplitude;
+
+      // Only page view tracking is enabled; every other autocapture feature is off.
+      amplitude.init(
+        import.meta.env.VITE_AMPLITUDE_API_KEY,
+        import.meta.env.VITE_AMPLITUDE_USER_ID || 'url-change-test-user',
+        {
+          fetchRemoteConfig: false,
+          autocapture: {
+            attribution: false,
+            fileDownloads: false,
+            formInteractions: false,
+            pageUrlEnrichment: false,
+            sessions: false,
+            elementInteractions: false,
+            frustrationInteractions: false,
+            networkTracking: false,
+            webVitals: false,
+            performanceTracking: false,
+            // trackReplaceState defaults to false, so the replaceState link does not produce a
+            // page view event. Set it to true to track replaceState URL changes.
+            pageViews: { trackHistoryChanges: 'all' },
+          },
+        },
+      );
+
+      const currentUrlEl = document.getElementById('current-url');
+      const updateCurrentUrl = () => {
+        currentUrlEl.textContent = window.location.href;
+      };
+
+      document.getElementById('reload-link').addEventListener('click', (event) => {
+        event.preventDefault();
+        window.location.reload();
+      });
+
+      let replaceCount = 0;
+      document.getElementById('replace-state-link').addEventListener('click', (event) => {
+        event.preventDefault();
+        replaceCount += 1;
+        const url = new URL(window.location.href);
+        url.searchParams.set('replaced', String(replaceCount));
+        window.history.replaceState(window.history.state, '', url);
+        updateCurrentUrl();
+      });
+
+      updateCurrentUrl();
+    </script>
+  </body>
+</html>

@@ -247,6 +247,7 @@ export const getNetworkTrackingConfig = (config: BrowserOptions): NetworkTrackin
 export const getPageViewTrackingConfig = (config: BrowserOptions): PageTrackingOptions => {
   let trackOn: PageTrackingTrackOn | undefined = () => false;
   let trackHistoryChanges: PageTrackingHistoryChanges | undefined = undefined;
+  let trackReplaceState: boolean | undefined = undefined;
   let eventType: string | undefined;
   const pageCounter = config.pageCounter;
 
@@ -269,6 +270,10 @@ export const getPageViewTrackingConfig = (config: BrowserOptions): PageTrackingO
         trackHistoryChanges = config.defaultTracking.pageViews.trackHistoryChanges;
       }
 
+      if ('trackReplaceState' in config.defaultTracking.pageViews) {
+        trackReplaceState = config.defaultTracking.pageViews.trackReplaceState;
+      }
+
       if ('eventType' in config.defaultTracking.pageViews && config.defaultTracking.pageViews.eventType) {
         eventType = config.defaultTracking.pageViews.eventType;
       }
@@ -278,6 +283,7 @@ export const getPageViewTrackingConfig = (config: BrowserOptions): PageTrackingO
   return {
     trackOn,
     trackHistoryChanges,
+    trackReplaceState,
     eventType,
     pageCounter,
   };

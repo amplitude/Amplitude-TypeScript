@@ -232,6 +232,14 @@ export const AUTOCAPTURE_OPTIONS = [
         ],
       },
       {
+        key: 'trackReplaceState',
+        label: 'Track replaceState',
+        type: 'boolean',
+        defaultValue: false,
+        description:
+          'Also track page views when the URL changes via history.replaceState. pushState and popstate navigations are always tracked.',
+      },
+      {
         key: 'eventType',
         label: 'Event type',
         type: 'string',

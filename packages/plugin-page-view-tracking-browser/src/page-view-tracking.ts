@@ -35,7 +35,7 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
   let isServerEnvironment = false;
   let localConfig: BrowserConfig;
   let sessionStorage: BrowserStorage<PageViewSessionStorage> | undefined;
-  const { trackOn, trackHistoryChanges, eventType = defaultPageViewEvent } = options;
+  const { trackOn, trackHistoryChanges, trackReplaceState = false, eventType = defaultPageViewEvent } = options;
 
   const getDecodeURI = (locationStr: string): string => {
     let decodedLocationStr = locationStr;
@@ -148,9 +148,13 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
 
       /* istanbul ignore next */
       // There is no global browser listener for changes to history, so we have
-      // to modify pushState and replaceState directly.
+      // to modify pushState (and, when opted in, replaceState) directly.
       // https://stackoverflow.com/a/64927639
-      (['pushState', 'replaceState'] as const).forEach((method) => {
+      const trackedHistoryMethods: ('pushState' | 'replaceState')[] = ['pushState'];
+      if (trackReplaceState) {
+        trackedHistoryMethods.push('replaceState');
+      }
+      trackedHistoryMethods.forEach((method) => {
         // eslint-disable-next-line @typescript-eslint/unbound-method
         browserScope.history[method] = new Proxy(browserScope.history[method], {
           apply: (target, thisArg, args: Parameters<History['pushState']>) => {

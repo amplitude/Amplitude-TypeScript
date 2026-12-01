@@ -41,6 +41,7 @@ The plugin accepts an optional parameter of type `Object` to configure the plugi
 const pageViewTracking = pageViewTrackingPlugin({
   trackOn: undefined,
   trackHistoryChanges: undefined,
+  trackReplaceState: false,
 });
 ```
 
@@ -50,6 +51,7 @@ const pageViewTracking = pageViewTrackingPlugin({
 |-|-|-|-|
 |`trackOn`|`"attribution"` or `() => boolean`|`undefined`|Use this option to control when to track a page view event. By default, a page view event is sent on each SDK initialization.<br/><br/>Use `() => boolean` to control sending page view events using custom conditional logic.<br/><br/>Use `"attribution"` to send page view events with attribution events. This option requires using [@amplitude/plugin-web-attribution-browser](https://github.com/amplitude/Amplitude-TypeScript/tree/main/packages/plugin-web-attribution-browser).|
 |`trackHistoryChanges`|`"all"` or `"pathOnly"`|`undefined`|Use this option to subscribe to page view changes based on full URL or URL path in a single page application like React.js. By default, page view changes are based on full URL.<br/><br/>Use `"all"` to compare the full url changes.<br/><br/>Use `"pathOnly"` to compare only url path changes.|
+|`trackReplaceState`|`boolean`|`false`|Use this option to also track page views when the URL changes via `history.replaceState`. By default, only `history.pushState` and `popstate` (back/forward) navigations are tracked.<br/><br/>Set to `true` to also track `history.replaceState` URL changes (for example, router redirects). Changes are still filtered by `trackHistoryChanges`.|
 
 ### 3. Install plugin to Amplitude SDK
 
