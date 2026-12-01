@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.51.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-browser@2.50.1...@amplitude/analytics-browser@2.51.0) (2026-12-01)
+
+
+### Features
+
+* **browser:** support shared custom HTTP clients ([#2207](https://github.com/amplitude/Amplitude-TypeScript/issues/2207)) ([3b775b3](https://github.com/amplitude/Amplitude-TypeScript/commit/3b775b3bc246ca32db8cd3dfa30d46fb16863110))
+* normalize HTTPClient.send to fetch parameters ([#2213](https://github.com/amplitude/Amplitude-TypeScript/issues/2213)) ([2f8d863](https://github.com/amplitude/Amplitude-TypeScript/commit/2f8d863b34402af3bf669681fa82783186d00adf))
+
+
+
+
+
 ## [2.50.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-browser@2.50.0...@amplitude/analytics-browser@2.50.1) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/analytics-browser
