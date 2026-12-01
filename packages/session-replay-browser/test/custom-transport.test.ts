@@ -206,9 +206,10 @@ describe('custom transport (handleSendEvents)', () => {
       await jest.runAllTimersAsync();
       await sendPromise;
 
-      // Each hung attempt timed out and was retried; the send settled exactly once (no wedge).
+      // Each hung attempt timed out and was retried; the send still settled (no wedge). The batch
+      // was never delivered, so its stored record is kept for the next page load (no onComplete).
       expect(handleSendEvents.mock.calls.length).toBeGreaterThanOrEqual(2);
-      expect(onComplete).toHaveBeenCalledTimes(1);
+      expect(onComplete).not.toHaveBeenCalled();
       expect(fetch).not.toHaveBeenCalled();
     });
   });

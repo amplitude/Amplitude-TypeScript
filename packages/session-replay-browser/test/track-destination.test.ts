@@ -834,9 +834,9 @@ describe('SessionReplayTrackDestination', () => {
   });
 
   describe('handleOtherResponse', () => {
-    test('should complete request when flushMaxRetries is not set', async () => {
+    test('should keep the stored record instead of completing when retries are exhausted', async () => {
       const trackDestination = new SessionReplayTrackDestination({ loggerProvider: mockLoggerProvider });
-      const completeRequest = jest.spyOn(trackDestination, 'completeRequest').mockReturnValueOnce(undefined);
+      const completeRequest = jest.spyOn(trackDestination, 'completeRequest');
       const context: SessionReplayDestinationContext = {
         events: [mockEventString],
         sessionId: 123,
@@ -850,10 +850,12 @@ describe('SessionReplayTrackDestination', () => {
         onComplete: mockOnComplete,
       };
       await trackDestination.handleOtherResponse(context);
-      expect(completeRequest).toHaveBeenCalledWith({
-        context,
-        err: 'Session replay event batch rejected due to exceeded retry count',
-      });
+      expect(completeRequest).not.toHaveBeenCalled();
+      expect(mockOnComplete).not.toHaveBeenCalled();
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      expect(mockLoggerProvider.warn).toHaveBeenCalledWith(
+        'Session replay event batch exceeded retry count; keeping it stored to retry on the next page load (session id 123)',
+      );
     });
   });
 
@@ -2129,7 +2131,7 @@ describe('SessionReplayTrackDestination', () => {
       expect((trackDestination as any).timedOutWorkerRequests.size).toBe(0);
     });
 
-    test('late worker complete (retries exhausted) for a timed-out request settles without directive', async () => {
+    test('late worker complete (non-retryable failure) for a timed-out request settles without directive', async () => {
       const trackDestination = new SessionReplayTrackDestination({
         loggerProvider: mockLoggerProvider,
         workerScript: 'self.onmessage = () => {}',
@@ -2142,12 +2144,55 @@ describe('SessionReplayTrackDestination', () => {
       jest.advanceTimersByTime(SEND_TIMEOUT_MS);
       await sendPromise;
 
-      // No skipCode → the worker exhausted retries without a 2xx; settle (drop) the record.
+      // No skipCode and no retryExhausted → the worker failed for good without a 2xx; settle (drop) the record.
       mockWorker.onmessage?.({ data: { type: 'complete', id } } as MessageEvent);
 
       expect(directiveSpy).not.toHaveBeenCalled();
       expect(completeSpy).toHaveBeenCalledWith({ context: mockContext });
       expect((trackDestination as any).timedOutWorkerRequests.size).toBe(0);
+    });
+
+    test('late worker complete (transient retries exhausted) for a timed-out request keeps the store record', async () => {
+      const trackDestination = new SessionReplayTrackDestination({
+        loggerProvider: mockLoggerProvider,
+        workerScript: 'self.onmessage = () => {}',
+      });
+      const completeSpy = jest.spyOn(trackDestination, 'completeRequest');
+      const onComplete = jest.fn();
+      const context = { ...mockContext, onComplete };
+
+      const sendPromise = trackDestination.send(context, true);
+      const [id] = [...(trackDestination as any).pendingWorkerRequests.keys()] as string[];
+      jest.advanceTimersByTime(SEND_TIMEOUT_MS);
+      await sendPromise;
+
+      mockWorker.onmessage?.({ data: { type: 'complete', id, retryExhausted: true } } as MessageEvent);
+
+      expect(completeSpy).not.toHaveBeenCalled();
+      expect(onComplete).not.toHaveBeenCalled();
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      expect(mockLoggerProvider.warn).toHaveBeenCalledWith(
+        expect.stringContaining('keeping it stored to retry on the next page load'),
+      );
+      expect((trackDestination as any).timedOutWorkerRequests.size).toBe(0);
+    });
+
+    test('worker complete (transient retries exhausted) for a pending request keeps the store record', () => {
+      const trackDestination = new SessionReplayTrackDestination({
+        loggerProvider: mockLoggerProvider,
+        workerScript: 'self.onmessage = () => {}',
+      });
+      const completeSpy = jest.spyOn(trackDestination, 'completeRequest');
+      const onComplete = jest.fn();
+      const resolve = jest.fn();
+      (trackDestination as any).pendingWorkerRequests.set('1', { context: { ...mockContext, onComplete }, resolve });
+
+      mockWorker.onmessage?.({ data: { type: 'complete', id: '1', retryExhausted: true } } as MessageEvent);
+
+      expect(completeSpy).not.toHaveBeenCalled();
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(resolve).toHaveBeenCalled();
+      expect((trackDestination as any).pendingWorkerRequests.size).toBe(0);
     });
 
     test('late worker complete for an unknown id is a no-op', () => {

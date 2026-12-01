@@ -1,6 +1,7 @@
 import { BaseTransport, getGlobalScope, ILogger, ServerZone, Status } from '@amplitude/analytics-core';
 import { getCurrentUrl, getServerUrl } from './helpers';
 import {
+  MAX_RETRIES_EXCEEDED_KEPT_MESSAGE,
   MAX_RETRIES_EXCEEDED_MESSAGE,
   MISSING_API_KEY_MESSAGE,
   MISSING_DEVICE_ID_MESSAGE,
@@ -38,6 +39,8 @@ interface WorkerCompleteMessage {
   // null when the response was a clean 200 (no skip header), undefined when the
   // request did not produce a 200, otherwise the server's skip-code string.
   skipCode?: string | null;
+  // True when every attempt failed with a transient error. The record is kept, not completed.
+  retryExhausted?: boolean;
 }
 interface WorkerLogMessage {
   type: 'log' | 'warn';
@@ -241,20 +244,20 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
               if (msg.skipCode !== undefined) {
                 this.applyServerDirective(pending.context.sessionId, msg.skipCode);
               }
-              this.completeRequest({ context: pending.context });
+              this.settleWorkerRequest(pending.context, msg.retryExhausted);
               pending.resolve();
               this.pendingWorkerRequests.delete(msg.id);
             } else {
               // Late completion for a request the main thread already timed out. The worker's
-              // actual outcome (delivered, or retries exhausted) is authoritative, so settle the
-              // store record by it rather than leaving it behind for sendStoredEvents to re-upload.
+              // actual outcome is authoritative: delivered (or failed for good) settles the store
+              // record; transient retries exhausted keeps it for sendStoredEvents on next load.
               const timedOut = this.timedOutWorkerRequests.get(msg.id);
               if (timedOut) {
                 this.timedOutWorkerRequests.delete(msg.id);
                 if (msg.skipCode !== undefined) {
                   this.applyServerDirective(timedOut.sessionId, msg.skipCode);
                 }
-                this.completeRequest({ context: timedOut });
+                this.settleWorkerRequest(timedOut, msg.retryExhausted);
               }
             }
           } else if (msg.type === 'fetch-request') {
@@ -974,11 +977,32 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
     const delay = Math.random() * context.attempts * this.retryTimeout;
     context.attempts++;
     if (context.attempts > (context.flushMaxRetries || 0)) {
-      this.completeRequest({ context, err: MAX_RETRIES_EXCEEDED_MESSAGE });
+      // Only transient failures (timeout, 5xx, 408, 429, 499) reach here, so the batch was
+      // never confirmed delivered. Keep the stored record for the next page load.
+      this.keepForNextPageLoad({ context, err: MAX_RETRIES_EXCEEDED_KEPT_MESSAGE });
       return;
     }
     await new Promise<void>((resolve) => setTimeout(resolve, delay));
     await this.send(context, true);
+  }
+
+  private settleWorkerRequest(context: SessionReplayDestinationContext, retryExhausted?: boolean) {
+    if (retryExhausted) {
+      this.keepForNextPageLoad({ context, err: MAX_RETRIES_EXCEEDED_KEPT_MESSAGE });
+    } else {
+      this.completeRequest({ context });
+    }
+  }
+
+  /**
+   * Gives up on a batch for this page without calling onComplete, so its IDB record is not
+   * deleted and sendStoredEvents re-sends it on the next page load. Used when every attempt
+   * failed with a transient error: deleting the record then loses data that was never
+   * delivered, and if the batch held the full snapshot the whole replay plays back blank.
+   * Re-sending a batch the server did receive is safe because the server deduplicates.
+   */
+  private keepForNextPageLoad({ context, err }: { context: SessionReplayDestinationContext; err: string }) {
+    this.loggerProvider.warn(`${err} (session id ${context.sessionId})`);
   }
 
   completeRequest({
