@@ -48,6 +48,27 @@ describe('replay-driven feedback', () => {
     cleanup();
   });
 
+  test('releases tracking slots for dialogs added and removed in one frame', () => {
+    const { replay, emit, cleanup } = setup();
+    for (let index = 0; index < 256; index++) {
+      const dialog = document.createElement('dialog');
+      document.body.appendChild(dialog);
+      replay.add(dialog);
+      const id = replay.id(dialog);
+      const parentId = replay.id(document.body);
+      dialog.remove();
+      replay.mutation({ removes: [{ parentId, id }] });
+      flush();
+    }
+    const live = document.createElement('dialog');
+    live.setAttribute('open', '');
+    document.body.appendChild(live);
+    replay.add(live);
+    flush();
+    expect(emit).toHaveBeenCalledWith('dialog', expect.objectContaining({ state: 'open' }));
+    cleanup();
+  });
+
   test('seeds existing feedback silently when replay attaches an iframe document', () => {
     const { replay, emit, cleanup } = setup();
     document.body.innerHTML =

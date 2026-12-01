@@ -238,6 +238,14 @@ export const feedbackRecorder: SemanticRecorder = {
       }
       const previous = dialogStates.get(element);
       const open = isOpen(element);
+      // An add and removal can be processed in the same frame, after the
+      // structural cleanup ran. A dialog that was never open needs no close
+      // event and must not retain one of the bounded tracking slots.
+      if (!element.isConnected && !previous?.open) {
+        trackedDialogs.delete(element);
+        dialogStates.delete(element);
+        return;
+      }
       if (previous?.open === open || (!previous && !open)) return;
       const current = readDialog(element);
       if (!context.emit('dialog', current.payload)) return;
