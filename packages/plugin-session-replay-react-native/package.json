@@ -1,6 +1,6 @@
 {
   "name": "@amplitude/plugin-session-replay-react-native",
-  "version": "0.5.17",
+  "version": "0.5.18-cursorhm-39-click-cell-9eb2.0",
   "description": "Amplitude Session Replay plugin for React Native",
   "keywords": [
     "analytics",

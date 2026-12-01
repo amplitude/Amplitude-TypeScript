@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.51.0-cursorhm-39-click-cell-9eb2.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-browser@2.50.1...@amplitude/analytics-browser@2.51.0-cursorhm-39-click-cell-9eb2.0) (2026-12-01)
+
+
+### Features
+
+* **plugin-autocapture-browser:** add click cell properties to Element Clicked ([1996724](https://github.com/amplitude/Amplitude-TypeScript/commit/19967244a781698f1b3fe2375c3702df84720543))
+
+
+
+
+
 ## [2.50.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-browser@2.50.0...@amplitude/analytics-browser@2.50.1) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/analytics-browser

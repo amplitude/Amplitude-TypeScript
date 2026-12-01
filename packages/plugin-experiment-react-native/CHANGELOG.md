@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.0.0-cursorhm-39-click-cell-9eb2.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-experiment-react-native@1.0.0-beta.16...@amplitude/plugin-experiment-react-native@1.0.0-cursorhm-39-click-cell-9eb2.0) (2026-12-01)
+
+**Note:** Version bump only for package @amplitude/plugin-experiment-react-native
+
+
+
+
+
 # [1.0.0-beta.16](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-experiment-react-native@1.0.0-beta.15...@amplitude/plugin-experiment-react-native@1.0.0-beta.16) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/plugin-experiment-react-native
