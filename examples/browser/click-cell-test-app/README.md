@@ -19,10 +19,10 @@ Query parameters on the page override the first two (`?apiKey=...&serverZone=EU`
 
 ## Choosing the SDK: `sdk-version.txt`
 
-The whole choice is the single line in `sdk-version.txt`:
+The whole choice is the single line in `sdk-version.txt` (currently the HM-39 pre-release):
 
-- a published version, for example `2.51.0-cursorhm-39-click-cell-9eb2.0` (the real version is whatever the pre-release workflow printed), installs `@amplitude/analytics-browser@<version>` from npm;
-- `local` (the current value) uses the monorepo build instead. That checkout must be on `cursor/hm-39-click-cell-9eb2` (or contain the change) and built with `pnpm install && pnpm build` at the repository root. To use another checkout, set `AMPLITUDE_SDK_LOCAL_PATH`.
+- a published version, for example `2.51.0-cursorhm-39-click-cell-9eb2.0` (the HM-39 pre-release, npm tag `cursorhm-39-click-cell-9eb2`), installs `@amplitude/analytics-browser@<version>` from npm;
+- `local` uses the monorepo build instead. That checkout must be on `cursor/hm-39-click-cell-9eb2` (or contain the change) and built with `pnpm install && pnpm build` at the repository root. To use another checkout, set `AMPLITUDE_SDK_LOCAL_PATH`.
 
 After changing the line, re-run `npm run setup`. The page's first table row shows which SDK is in use (`npm @amplitude/analytics-browser@<version>` or `local build ...`); check it before testing.
 
