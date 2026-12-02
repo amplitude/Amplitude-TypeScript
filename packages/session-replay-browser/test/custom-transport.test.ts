@@ -57,7 +57,7 @@ describe('custom transport (handleSendEvents)', () => {
     test('adapts the shared HTTP client to Replay uploads and config without losing this', async () => {
       const httpClient = {
         response: { status: 200 } as Response,
-        send: jest.fn(function (this: { response: Response }, _request: AnalyticsCore.HttpRequest) {
+        send: jest.fn(function (this: { response: Response }, _resource: string, _request: AnalyticsCore.HttpRequest) {
           return Promise.resolve(this.response);
         }),
       };
@@ -67,7 +67,11 @@ describe('custom transport (handleSendEvents)', () => {
         handleSendEvents: config.handleSendEvents,
       });
       await destination.send(baseContext());
-      expect(httpClient.send).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'POST', keepalive: true }));
+      expect(httpClient.send).toHaveBeenLastCalledWith(
+        expect.stringContaining('/sessions/v2/track'),
+        expect.objectContaining({ method: 'POST', keepalive: true }),
+      );
+      expect(httpClient.send.mock.calls[0][1]).not.toHaveProperty('url');
       const request = {
         url: 'https://example.com/config',
         method: 'GET' as const,
@@ -75,7 +79,11 @@ describe('custom transport (handleSendEvents)', () => {
         signal: new AbortController().signal,
       };
       await expect(config.handleFetchConfig?.(request)).resolves.toBe(httpClient.response);
-      expect(httpClient.send).toHaveBeenLastCalledWith(request);
+      expect(httpClient.send).toHaveBeenLastCalledWith(request.url, {
+        method: 'GET',
+        headers: request.headers,
+        signal: request.signal,
+      });
       expect(fetch).not.toHaveBeenCalled();
     });
 

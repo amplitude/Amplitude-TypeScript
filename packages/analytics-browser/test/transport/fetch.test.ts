@@ -14,7 +14,7 @@ describe('fetch transport', () => {
     test('passes serialized requests to a stateful HTTP client and parses HTTP failures', async () => {
       const httpClient = {
         response: new Response('{"code":429}', { status: 429 }),
-        send: jest.fn(function (this: { response: Response }, _request: analyticsCore.HttpRequest) {
+        send: jest.fn(function (this: { response: Response }, _resource: string, _request: analyticsCore.HttpRequest) {
           return Promise.resolve(this.response);
         }),
       };
@@ -24,8 +24,7 @@ describe('fetch transport', () => {
 
       const response = await transport.send('https://example.com/events', payload);
 
-      expect(httpClient.send).toHaveBeenCalledWith({
-        url: 'https://example.com/events',
+      expect(httpClient.send).toHaveBeenCalledWith('https://example.com/events', {
         method: 'POST',
         headers: { Authorization: 'token', 'Content-Type': 'application/json', Accept: '*/*' },
         body: JSON.stringify(payload),
@@ -47,6 +46,7 @@ describe('fetch transport', () => {
       await transport.send('https://example.com/events', payload, true);
 
       expect(httpClient.send).toHaveBeenCalledWith(
+        'https://example.com/events',
         expect.objectContaining({
           body: compressed,
           headers: expect.objectContaining({ 'Content-Encoding': 'gzip' }),

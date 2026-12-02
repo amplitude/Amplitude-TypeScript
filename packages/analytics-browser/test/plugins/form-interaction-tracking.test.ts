@@ -3,6 +3,12 @@
 import { createAmplitudeMock, createConfigurationMock } from '../helpers/mock';
 import { formInteractionTracking } from '../../src/plugins/form-interaction-tracking';
 import { FORM_DESTINATION, FORM_ID, FORM_NAME } from '../../src/constants';
+import { getGlobalScope } from '@amplitude/analytics-core';
+
+jest.mock('@amplitude/analytics-core', () => {
+  const actual = jest.requireActual<typeof import('@amplitude/analytics-core')>('@amplitude/analytics-core');
+  return { ...actual, getGlobalScope: jest.fn(actual.getGlobalScope) };
+});
 
 // SubmitEvent is not available in JSDOM, so we need to polyfill it
 if (typeof SubmitEvent === 'undefined') {
@@ -26,6 +32,72 @@ if (typeof SubmitEvent === 'undefined') {
 
 describe('formInteractionTracking', () => {
   let amplitude = createAmplitudeMock();
+
+  test('skips tracking setup when document is unavailable', async () => {
+    const originalDocument = Object.getOwnPropertyDescriptor(global, 'document');
+    Object.defineProperty(global, 'document', { configurable: true, value: undefined });
+
+    try {
+      const plugin = formInteractionTracking();
+      await expect(plugin.setup?.(createConfigurationMock(), amplitude)).resolves.toBeUndefined();
+      expect(amplitude.track).not.toHaveBeenCalled();
+    } finally {
+      if (originalDocument) {
+        Object.defineProperty(global, 'document', originalDocument);
+      } else {
+        Reflect.deleteProperty(global, 'document');
+      }
+    }
+  });
+
+  test('skips the window load listener when the global scope is unavailable', async () => {
+    const originalReadyState = Object.getOwnPropertyDescriptor(document, 'readyState');
+    const getScope = getGlobalScope as jest.Mock;
+    const originalImplementation = getScope.getMockImplementation();
+    Object.defineProperty(document, 'readyState', { configurable: true, value: 'loading' });
+    getScope.mockReturnValue(undefined);
+
+    try {
+      const plugin = formInteractionTracking();
+      await expect(plugin.setup?.(createConfigurationMock(), amplitude)).resolves.toBeUndefined();
+      expect(amplitude.track.mock.calls).toHaveLength(0);
+    } finally {
+      getScope.mockImplementation(originalImplementation);
+      if (originalReadyState) {
+        Object.defineProperty(document, 'readyState', originalReadyState);
+      } else {
+        Reflect.deleteProperty(document, 'readyState');
+      }
+    }
+  });
+
+  test('does not throw when a server-like global has no addEventListener', async () => {
+    const originalReadyState = document.readyState;
+    const originalAddEventListener = window.addEventListener;
+
+    Object.defineProperty(document, 'readyState', {
+      configurable: true,
+      value: 'loading',
+    });
+    Object.defineProperty(window, 'addEventListener', {
+      configurable: true,
+      value: undefined,
+    });
+
+    try {
+      const plugin = formInteractionTracking();
+      await expect(plugin.setup?.(createConfigurationMock(), amplitude)).resolves.toBeUndefined();
+    } finally {
+      Object.defineProperty(window, 'addEventListener', {
+        configurable: true,
+        value: originalAddEventListener,
+      });
+      Object.defineProperty(document, 'readyState', {
+        configurable: true,
+        value: originalReadyState,
+      });
+    }
+  });
 
   beforeEach(() => {
     amplitude = createAmplitudeMock();

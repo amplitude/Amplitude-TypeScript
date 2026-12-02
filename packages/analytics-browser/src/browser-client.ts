@@ -13,6 +13,7 @@ import {
   AttributionOptions,
   ServerZoneType,
   ILogger,
+  RemoteConfigFetchRequest,
 } from '@amplitude/analytics-core';
 import {
   getPageViewTrackingConfig,
@@ -245,7 +246,11 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
           loggerProvider,
           serverZone,
           /* istanbul ignore next */ options.remoteConfig?.serverUrl,
-          httpClient ? (request) => httpClient.send(request) : undefined,
+          httpClient
+            ? ({ url, ...options }: RemoteConfigFetchRequest) => {
+                return httpClient.send(url, options);
+              }
+            : undefined,
         );
 
         // Fetch diagnostics config first to get sample rate
