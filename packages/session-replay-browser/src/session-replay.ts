@@ -299,7 +299,19 @@ export class SessionReplay implements AmplitudeSessionReplay {
    * content is kept. Returns the start time to measure from.
    */
   private isWaitingForNewSession(config: SessionReplayJoinedConfig, sessionId: string | number): boolean {
-    return sessionId === this.expiredSessionIdOnLoad && this.getAnalyticsSessionExpiredAt(config) !== undefined;
+    if (this.expiredSessionIdOnLoad === undefined) return false;
+    if (sessionId !== this.expiredSessionIdOnLoad) {
+      this.expiredSessionIdOnLoad = undefined;
+      return false;
+    }
+    if (this.getAnalyticsSessionExpiredAt(config) !== undefined) return true;
+    // Analytics extended the expired session (extendSession). Its stored start time is
+    // from before the expiry, so start the min duration clock now.
+    this.expiredSessionIdOnLoad = undefined;
+    const now = Date.now();
+    this.sessionStartTime = now;
+    setReplayStartTime(config.apiKey, sessionId, now, this.loggerProvider);
+    return false;
   }
 
   private restartMinDurationClockIfSessionExpired(config: SessionReplayJoinedConfig, startTime: number): number {

@@ -3797,11 +3797,25 @@ describe('SessionReplay', () => {
         expect(mockRecordFunction).toHaveBeenCalled();
       });
 
-      test('records again once Analytics extends the expired session', async () => {
+      test('records again once Analytics extends the expired session, with a fresh clock', async () => {
+        await skipOnLoad();
+        // The restored clock is from before the expiry.
+        sessionReplay.sessionStartTime = Date.now() - 60 * 60 * 1000;
+        lastEventTime = Date.now();
+        const before = Date.now();
+        await sessionReplay.recordEvents(false);
+        expect(mockRecordFunction).toHaveBeenCalled();
+        expect(sessionReplay.sessionStartTime).toBeGreaterThanOrEqual(before);
+        expect(Number(globalThis.localStorage.getItem(startTimeKey))).toBe(sessionReplay.sessionStartTime);
+      });
+
+      test('keeps the clock on later recordEvents calls after the wait ends', async () => {
         await skipOnLoad();
         lastEventTime = Date.now();
         await sessionReplay.recordEvents(false);
-        expect(mockRecordFunction).toHaveBeenCalled();
+        const startTime = sessionReplay.sessionStartTime;
+        await sessionReplay.recordEvents(false);
+        expect(sessionReplay.sessionStartTime).toBe(startTime);
       });
     });
 
