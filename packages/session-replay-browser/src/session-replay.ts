@@ -268,6 +268,12 @@ export class SessionReplay implements AmplitudeSessionReplay {
     if (!config || config.minSessionDurationMs === undefined) {
       return false;
     }
+    // Still waiting on the expired session from page load: hold anything left over under it
+    // (e.g. a snapshot taken before initialize() stopped the recorder). It is dropped when
+    // Analytics starts a new session, or measured again once an event resumes recording.
+    if (this.expiredSessionIdOnLoad !== undefined && this.identifiers?.sessionId === this.expiredSessionIdOnLoad) {
+      return true;
+    }
     // No start time means this session hasn't started recording yet, so it has no replay
     // duration to speak of.
     if (this.sessionStartTime === undefined) {

@@ -3855,6 +3855,46 @@ describe('SessionReplay', () => {
         expect(mockRecordFunction).not.toHaveBeenCalled();
       });
 
+      test('holds leftovers of the expired session while waiting, then drops them on a new session', async () => {
+        await skipOnLoad();
+        const sendMock = jest.fn();
+        (sessionReplay.eventsManager as NonNullable<typeof sessionReplay.eventsManager>).sendCurrentSequenceEvents =
+          sendMock;
+        sessionReplay.sendEvents();
+        // Well past the threshold: without the wait check the restarted clock would pass.
+        jest.setSystemTime(Date.now() + 10_000);
+        sessionReplay.sendEvents();
+        expect(sendMock).not.toHaveBeenCalled();
+
+        await sessionReplay.setSessionId(456).promise;
+        expect(sessionReplay['pastSessionGateVerdicts'].get('123')).toBe(false);
+      });
+
+      test('does not hold a session other than the one it waits on', async () => {
+        await skipOnLoad();
+        const sendMock = jest.fn();
+        (sessionReplay.eventsManager as NonNullable<typeof sessionReplay.eventsManager>).sendCurrentSequenceEvents =
+          sendMock;
+        sessionReplay['expiredSessionIdOnLoad'] = 999;
+        lastEventTime = Date.now();
+        sessionReplay.sessionStartTime = Date.now() - 10_000;
+        sessionReplay.sendEvents();
+        expect(sendMock).toHaveBeenCalled();
+      });
+
+      test('does not hold when there are no identifiers', async () => {
+        await skipOnLoad();
+        const sendMock = jest.fn();
+        (sessionReplay.eventsManager as NonNullable<typeof sessionReplay.eventsManager>).sendCurrentSequenceEvents =
+          sendMock;
+        sessionReplay.identifiers = undefined;
+        sessionReplay.getDeviceId = jest.fn().mockReturnValue('1a2b3c');
+        lastEventTime = Date.now();
+        sessionReplay.sessionStartTime = Date.now() - 10_000;
+        sessionReplay.sendEvents(123);
+        expect(sendMock).toHaveBeenCalled();
+      });
+
       test('keeps the clock on later recordEvents calls after the wait ends', async () => {
         await skipOnLoad();
         lastEventTime = Date.now();
