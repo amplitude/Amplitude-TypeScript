@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.65.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.64.0...@amplitude/analytics-core@2.65.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** ignore stale cached remote config and cache late fetch results ([#2209](https://github.com/amplitude/Amplitude-TypeScript/issues/2209)) ([43d57d1](https://github.com/amplitude/Amplitude-TypeScript/commit/43d57d13e08cee9a88a7ba494d0f581d40c4e730))
+
+
+### Features
+
+* **analytics-browser:** add video analytics (WIP) ([#1957](https://github.com/amplitude/Amplitude-TypeScript/issues/1957)) ([79460d3](https://github.com/amplitude/Amplitude-TypeScript/commit/79460d3982f3a3a39d7256969c59c913c39a1cf6))
+
+
+
+
+
 # [2.64.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.63.1...@amplitude/analytics-core@2.64.0) (2026-12-01)
 
 

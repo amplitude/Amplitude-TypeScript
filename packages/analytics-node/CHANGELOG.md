@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.6.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-node@1.5.88...@amplitude/analytics-node@1.6.0) (2026-12-02)
+
+
+### Features
+
+* **analytics-browser:** add video analytics (WIP) ([#1957](https://github.com/amplitude/Amplitude-TypeScript/issues/1957)) ([79460d3](https://github.com/amplitude/Amplitude-TypeScript/commit/79460d3982f3a3a39d7256969c59c913c39a1cf6))
+
+
+
+
+
 ## [1.5.88](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-node@1.5.87...@amplitude/analytics-node@1.5.88) (2026-12-01)
 
 **Note:** Version bump only for package @amplitude/analytics-node
