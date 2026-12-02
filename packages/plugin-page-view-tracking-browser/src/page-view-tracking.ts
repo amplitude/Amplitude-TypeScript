@@ -1,5 +1,6 @@
 import {
   getPageTitle,
+  DEFAULT_PAGE_VIEW_EVENT,
   replaceSensitiveString,
   BrowserConfig,
   BrowserClient,
@@ -20,7 +21,7 @@ import {
 } from '@amplitude/analytics-core';
 import { CreatePageViewTrackingPlugin, Options } from './typings/page-view-tracking';
 
-export const defaultPageViewEvent = '[Amplitude] Page Viewed';
+export { DEFAULT_PAGE_VIEW_EVENT as defaultPageViewEvent } from '@amplitude/analytics-core';
 export { PAGE_VIEW_SESSION_STORAGE_KEY } from '@amplitude/analytics-core';
 
 type PageViewSessionStorage = {
@@ -32,9 +33,10 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
   const globalScope = getGlobalScope();
   let loggerProvider: ILogger | undefined = undefined;
   let isTracking = false;
+  let isServerEnvironment = false;
   let localConfig: BrowserConfig;
   let sessionStorage: BrowserStorage<PageViewSessionStorage> | undefined;
-  const { trackOn, trackHistoryChanges, eventType = defaultPageViewEvent } = options;
+  const { trackOn, trackHistoryChanges, eventType = DEFAULT_PAGE_VIEW_EVENT } = options;
 
   const getDecodeURI = (locationStr: string): string => {
     let decodedLocationStr = locationStr;
@@ -120,39 +122,49 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
       loggerProvider = config.loggerProvider;
       loggerProvider.log('Installing @amplitude/plugin-page-view-tracking-browser');
 
+      // Page views require browser location and history; never emit an empty SSR event.
+      isServerEnvironment =
+        typeof document === 'undefined' ||
+        typeof location === 'undefined' ||
+        !globalScope?.history ||
+        typeof globalScope.addEventListener !== 'function';
+      if (isServerEnvironment) {
+        return;
+      }
+
       isTracking = true;
       // Freeze the navigation-to-init offset now, including when the first page view is deferred.
       getSdkInitializationOffset(localConfig.apiKey);
-      if (globalScope) {
-        // init session storage
-        try {
-          sessionStorage = new BrowserStorage<PageViewSessionStorage>(globalScope.sessionStorage);
-        } catch (error) {
-          /* istanbul ignore next */
-          loggerProvider?.debug('sessionStorage is not available in this environment.');
-        }
-
-        globalScope.addEventListener('popstate', handlePageChange);
-
+      // The setup guard already verified the required browser APIs.
+      const browserScope = globalScope as NonNullable<typeof globalScope>;
+      // init session storage
+      try {
+        sessionStorage = new BrowserStorage<PageViewSessionStorage>(browserScope.sessionStorage);
+      } catch (error) {
         /* istanbul ignore next */
-        // There is no global browser listener for changes to history, so we have
-        // to modify pushState and replaceState directly.
-        // https://stackoverflow.com/a/64927639
-        (['pushState', 'replaceState'] as const).forEach((method) => {
-          // eslint-disable-next-line @typescript-eslint/unbound-method
-          globalScope.history[method] = new Proxy(globalScope.history[method], {
-            apply: (target, thisArg, args: Parameters<History['pushState']>) => {
-              const prevUrl = location.href;
-              const result = target.apply(thisArg, args);
-              // Routers also replace state during hydration without navigating.
-              if (isTracking && (method === 'pushState' || location.href !== prevUrl)) {
-                handlePageChange();
-              }
-              return result;
-            },
-          });
-        });
+        loggerProvider?.debug('sessionStorage is not available in this environment.');
       }
+
+      browserScope.addEventListener('popstate', handlePageChange);
+
+      /* istanbul ignore next */
+      // There is no global browser listener for changes to history, so we have
+      // to modify pushState and replaceState directly.
+      // https://stackoverflow.com/a/64927639
+      (['pushState', 'replaceState'] as const).forEach((method) => {
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        browserScope.history[method] = new Proxy(browserScope.history[method], {
+          apply: (target, thisArg, args: Parameters<History['pushState']>) => {
+            const prevUrl = location.href;
+            const result = target.apply(thisArg, args);
+            // Routers also replace state during hydration without navigating.
+            if (isTracking && (method === 'pushState' || location.href !== prevUrl)) {
+              handlePageChange();
+            }
+            return result;
+          },
+        });
+      });
 
       if (shouldTrackOnPageLoad()) {
         loggerProvider.log('Tracking page view event');
@@ -169,6 +181,14 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
     },
 
     execute: async (event: Event) => {
+      if (isServerEnvironment) {
+        return event;
+      }
+
+      // Only engagement replays have already received their page context and counter.
+      // Other delayed events, including Video Analytics, still need normal enrichment.
+      if (event.extra?.engagedTimeReplay === true) return event;
+
       if (trackOn === 'attribution' && isCampaignEvent(event)) {
         /* istanbul ignore next */ // loggerProvider should be defined by the time execute is invoked
         loggerProvider?.log('Enriching campaign event to page view event with campaign parameters');
@@ -198,7 +218,7 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
     },
 
     teardown: async () => {
-      if (globalScope) {
+      if (typeof globalScope?.removeEventListener === 'function') {
         globalScope.removeEventListener('popstate', handlePageChange);
         isTracking = false;
       }
