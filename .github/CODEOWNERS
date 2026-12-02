@@ -5,12 +5,29 @@
 #
 # More info: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 
-# All packages
-* @amplitude/dx
+# Default owner for the TypeScript repository
+* @amplitude/dx-web
 
-# Lockfile updates are shared with Session Replay so dependency bumps in their
-# packages do not require a separate DX review.
-/pnpm-lock.yaml @amplitude/dx @amplitude/session-replay-sdk
+# React Native packages, examples, and dedicated CI
+/packages/*react-native*/ @amplitude/dx-reactnative
+/packages/babel-plugin-autocapture-transformer/ @amplitude/dx-reactnative
+/examples/react-native/ @amplitude/dx-reactnative
+/examples/unified/react-native-app/ @amplitude/dx-reactnative
+/examples/plugins/react-native-idfa-plugin/ @amplitude/dx-reactnative
+/.github/actions/e2e-react-native/ @amplitude/dx-reactnative
+/.github/workflows/rn-smoke.yml @amplitude/dx-reactnative
+
+# Node SDK, tests, and examples
+/packages/analytics-node/ @amplitude/dx-server
+/packages/analytics-node-test/ @amplitude/dx-server
+/examples/node/ @amplitude/dx-server
+
+# Shared SDK packages
+/packages/analytics-core/ @amplitude/dx-web @amplitude/dx-reactnative @amplitude/dx-server
+/packages/analytics-types/ @amplitude/dx-web @amplitude/dx-reactnative @amplitude/dx-server
+
+# Workspace lockfile
+/pnpm-lock.yaml @amplitude/dx-web @amplitude/dx-reactnative @amplitude/dx-server @amplitude/session-replay-sdk
 
 # Session Replay Packages (Browser)
 # Owned by the Session Replay SDK team
@@ -19,6 +36,6 @@
 /packages/plugin-session-replay-browser/ @amplitude/session-replay-sdk
 /packages/segment-session-replay-plugin/ @amplitude/session-replay-sdk
 /packages/targeting/ @amplitude/session-replay-sdk
-/test-server/ @amplitude/dx @amplitude/session-replay-sdk
+/test-server/ @amplitude/dx-web @amplitude/session-replay-sdk
 # Session Replay browser test pages are reviewed by the Session Replay SDK team only.
 /test-server/session-replay-browser/ @amplitude/session-replay-sdk

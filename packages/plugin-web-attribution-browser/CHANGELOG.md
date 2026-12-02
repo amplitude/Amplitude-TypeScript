@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [2.2.41](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-web-attribution-browser@2.2.40...@amplitude/plugin-web-attribution-browser@2.2.41) (2026-12-02)
+
+**Note:** Version bump only for package @amplitude/plugin-web-attribution-browser
+
+
+
+
+
 ## [2.2.40](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-web-attribution-browser@2.2.39...@amplitude/plugin-web-attribution-browser@2.2.40) (2026-12-01)
 
 **Note:** Version bump only for package @amplitude/plugin-web-attribution-browser

@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.52.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-browser@2.51.0...@amplitude/analytics-browser@2.52.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **browser:** guard DOM tracking listeners during SSR ([#2208](https://github.com/amplitude/Amplitude-TypeScript/issues/2208)) ([f0db8e4](https://github.com/amplitude/Amplitude-TypeScript/commit/f0db8e487090b8340560855f8b25653313829719))
+
+
+### Features
+
+* **analytics-browser:** add video analytics (WIP) ([#1957](https://github.com/amplitude/Amplitude-TypeScript/issues/1957)) ([79460d3](https://github.com/amplitude/Amplitude-TypeScript/commit/79460d3982f3a3a39d7256969c59c913c39a1cf6))
+
+
+
+
+
 # [2.51.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-browser@2.50.1...@amplitude/analytics-browser@2.51.0) (2026-12-01)
 
 

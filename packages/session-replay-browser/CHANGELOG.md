@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.55.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.0...@amplitude/session-replay-browser@1.55.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** ignore stale cached remote config and cache late fetch results ([#2209](https://github.com/amplitude/Amplitude-TypeScript/issues/2209)) ([43d57d1](https://github.com/amplitude/Amplitude-TypeScript/commit/43d57d13e08cee9a88a7ba494d0f581d40c4e730))
+
+
+
+
+
 # [1.55.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.54.2...@amplitude/session-replay-browser@1.55.0) (2026-12-01)
 
 
