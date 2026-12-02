@@ -20,10 +20,9 @@ export interface TransportOptions {
 
 export type TransportTypeOrOptions = TransportType | TransportOptions;
 
-/** A fully serialized HTTP request, including SDK headers and fetch options. */
-export interface HttpRequest extends RequestInit {
-  url: string;
-}
+//
+/* eslint-disable-next-line no-restricted-globals */
+export type HttpRequest = RequestInit;
 
 /**
  * Sends one HTTP request attempt. The SDK owns response parsing and retries.
@@ -31,5 +30,14 @@ export interface HttpRequest extends RequestInit {
  * keepalive behavior where supported. Reject on network errors; return HTTP error responses.
  */
 export interface HttpClient {
-  send(request: HttpRequest): Promise<Response>;
+  /**
+   * Interface for implementing a custom HTTP send event.
+   *
+   * Must match the same API as the Web API `fetch(resource: url, options: RequestInit): Promise<Response>`
+   *
+   * @param resource string The URL to send the request to.
+   * @param options RequestInit Object containing any custom settings that are applied to the request. Follows the [RequestInit](https://developer.mozilla.org/en-US/docs/Web/API/RequestInit) interface used in window.fetch
+   * @returns Promise<Response>  https://developer.mozilla.org/en-US/docs/Web/API/Response
+   */
+  send(resource: string, options: HttpRequest): Promise<Response>;
 }

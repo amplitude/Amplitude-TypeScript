@@ -808,8 +808,7 @@ describe('DiagnosticsClient', () => {
 
       await client.fetch(TEST_PAYLOAD);
 
-      expect(httpClient.send).toHaveBeenCalledWith({
-        url: DIAGNOSTICS_US_SERVER_URL,
+      expect(httpClient.send).toHaveBeenCalledWith(DIAGNOSTICS_US_SERVER_URL, {
         method: 'POST',
         headers: { 'X-ApiKey': apiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify(TEST_PAYLOAD),

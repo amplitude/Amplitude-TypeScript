@@ -78,9 +78,7 @@ export class FetchTransport extends BaseTransport implements Transport {
       options.referrerPolicy = this.referrerPolicy;
     }
 
-    const response = this.httpClient
-      ? await this.httpClient.send({ url: serverUrl, ...options })
-      : await fetch(serverUrl, options);
+    const response = this.httpClient ? await this.httpClient.send(serverUrl, options) : await fetch(serverUrl, options);
     const responseText = await response.text();
     try {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-argument

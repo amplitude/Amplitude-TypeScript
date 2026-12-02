@@ -442,7 +442,7 @@ export class DiagnosticsClient implements IDiagnosticsClient {
         body: JSON.stringify(payload),
       };
       const response = this.httpClient
-        ? await this.httpClient.send({ url: this.serverUrl, ...options })
+        ? await this.httpClient.send(this.serverUrl, options)
         : await fetch(this.serverUrl, options);
 
       if (!response.ok) {
