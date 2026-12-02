@@ -130,6 +130,17 @@ describe('keys', () => {
       target: { role: 'button', name: 'Close', name_source: 'text' },
     });
   });
+  test('masks names inherited from an editable host across a shadow root', () => {
+    document.body.innerHTML = '<div contenteditable="true" id="editor"></div>';
+    const shadow = document.querySelector('#editor')!.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<button>User-authored chip</button>';
+    start(keysRecorder);
+    key(shadow.querySelector('button')!, 'Escape');
+    expect(events[0].payload).toMatchObject({
+      target: { role: 'button', name: null, name_source: 'masked' },
+    });
+    expect(JSON.stringify(events)).not.toContain('User-authored chip');
+  });
   test('reads key target states and name provenance at each observation', () => {
     document.body.innerHTML =
       '<input aria-label="Search" aria-expanded="false" readonly><input placeholder="Hint"><input><input type="button" value="PRIVATE"><button class="amp-mask">PRIVATE</button>';
