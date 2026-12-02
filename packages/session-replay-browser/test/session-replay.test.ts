@@ -3790,6 +3790,39 @@ describe('SessionReplay', () => {
         );
       });
 
+      test('stops a recorder that started before the session was found expired', async () => {
+        const { config } = await initWithExpiry();
+        expect(sessionReplay['recordCancelCallback']).toBeTruthy();
+        config.minSessionDurationMs = 3000;
+        lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
+        await sessionReplay.initialize();
+        expect(sessionReplay['recordCancelCallback']).toBeNull();
+      });
+
+      test('abandons a record start that is in flight when the session is found expired', async () => {
+        const { config } = await initWithExpiry();
+        config.minSessionDurationMs = 3000;
+        lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
+        // Let init()'s own recordEvents() finish, so the call below is not just queued.
+        for (let i = 0; i < 100 && sessionReplay['recordEventsInFlight']; i++) {
+          await Promise.resolve();
+        }
+        expect(sessionReplay['recordEventsInFlight']).toBe(false);
+        mockRecordFunction.mockClear();
+        let resolveRecordFunction: (fn: typeof mockRecordFunction) => void = () => undefined;
+        jest.spyOn(SessionReplay.prototype, 'getRecordFunction' as any).mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveRecordFunction = resolve;
+          }),
+        );
+        // A focus event starts recording before initialize() checks the session.
+        const inFlight = sessionReplay.recordEvents(false);
+        await sessionReplay.initialize();
+        resolveRecordFunction(mockRecordFunction);
+        await inFlight;
+        expect(mockRecordFunction).not.toHaveBeenCalled();
+      });
+
       test('records a new session even if the old lastEventTime is still set', async () => {
         await skipOnLoad();
         // setSessionId can reach recordEvents before Analytics clears lastEventTime.

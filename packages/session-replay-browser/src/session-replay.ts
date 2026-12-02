@@ -1020,6 +1020,10 @@ export class SessionReplay implements AmplitudeSessionReplay {
       this.getAnalyticsSessionExpiredAt(this.config) !== undefined
     ) {
       this.expiredSessionIdOnLoad = this.identifiers.sessionId;
+      // Focus/visibility can call recordEvents() before this point. Cancel a start that
+      // is still in flight, and stop a recorder that already started.
+      this.recordingGeneration++;
+      if (this.recordCancelCallback) this.stopRecordingEvents();
       this.loggerProvider.log(
         `Session ${this.identifiers.sessionId} has expired, waiting for a new session before recording.`,
       );
