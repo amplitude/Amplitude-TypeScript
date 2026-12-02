@@ -3842,6 +3842,19 @@ describe('SessionReplay', () => {
         expect(Number(globalThis.localStorage.getItem(startTimeKey))).toBe(sessionReplay.sessionStartTime);
       });
 
+      test('an event after Analytics extends the expired session resumes recording', async () => {
+        await skipOnLoad();
+        lastEventTime = Date.now();
+        await sessionReplay.evaluateTargetingAndCapture({});
+        expect(mockRecordFunction).toHaveBeenCalled();
+      });
+
+      test('an event while the session is still expired keeps waiting', async () => {
+        await skipOnLoad();
+        await sessionReplay.evaluateTargetingAndCapture({});
+        expect(mockRecordFunction).not.toHaveBeenCalled();
+      });
+
       test('keeps the clock on later recordEvents calls after the wait ends', async () => {
         await skipOnLoad();
         lastEventTime = Date.now();

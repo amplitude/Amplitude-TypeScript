@@ -867,6 +867,11 @@ export class SessionReplay implements AmplitudeSessionReplay {
         this.loggerProvider.log('Targeting config has not been set yet, cannot evaluate targeting.');
       } else {
         this.loggerProvider.log('No targeting config set, skipping initialization/recording for event.');
+        // Waiting on an expired session from page load: an event under the same id means
+        // Analytics extended it. recordEvents() resumes (with a fresh clock) or keeps waiting.
+        if (this.expiredSessionIdOnLoad !== undefined) {
+          await this.recordEvents();
+        }
         return;
       }
     }
