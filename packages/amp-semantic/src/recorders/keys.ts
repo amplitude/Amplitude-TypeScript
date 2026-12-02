@@ -33,11 +33,15 @@ export const keysRecorder: SemanticRecorder = {
       if (target.matches('input[type="password"], input[type="hidden"], input[data-rr-is-password]')) return;
       if (!context.canEmit('keys')) return;
       const description = helpers.name(target);
+      // The composed path crosses shadow hosts; closest() does not. The first
+      // contenteditable value on that path determines whether editing is inherited.
+      const editableAncestor = elements.find((element) => element.hasAttribute('contenteditable'));
+      const editable = editableAncestor !== undefined && editableAncestor.getAttribute('contenteditable') !== 'false';
       // Exclude editable contents and input/button values from target names.
       const suppressName =
         description.source === 'value' ||
         (description.source === 'text' &&
-          !!target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
+          (editable || elements.some((element) => element.matches('input,textarea,select'))));
       context.emit('keys', {
         key: [
           event.ctrlKey ? 'Ctrl' : '',
