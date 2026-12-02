@@ -3,6 +3,34 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.55.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.0...@amplitude/session-replay-browser@1.55.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** ignore stale cached remote config and cache late fetch results ([#2209](https://github.com/amplitude/Amplitude-TypeScript/issues/2209)) ([43d57d1](https://github.com/amplitude/Amplitude-TypeScript/commit/43d57d13e08cee9a88a7ba494d0f581d40c4e730))
+
+
+
+
+
+# [1.55.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.54.2...@amplitude/session-replay-browser@1.55.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** stop the running recorder when the new session is not recorded ([#2205](https://github.com/amplitude/Amplitude-TypeScript/issues/2205)) ([013ffcb](https://github.com/amplitude/Amplitude-TypeScript/commit/013ffcb0f6903de79dffc397f9303afd7f320770))
+
+
+### Features
+
+* **browser:** support shared custom HTTP clients ([#2207](https://github.com/amplitude/Amplitude-TypeScript/issues/2207)) ([3b775b3](https://github.com/amplitude/Amplitude-TypeScript/commit/3b775b3bc246ca32db8cd3dfa30d46fb16863110))
+* normalize HTTPClient.send to fetch parameters ([#2213](https://github.com/amplitude/Amplitude-TypeScript/issues/2213)) ([2f8d863](https://github.com/amplitude/Amplitude-TypeScript/commit/2f8d863b34402af3bf669681fa82783186d00adf))
+
+
+
+
+
 ## [1.54.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.54.1...@amplitude/session-replay-browser@1.54.2) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/session-replay-browser

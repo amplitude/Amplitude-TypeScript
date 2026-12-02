@@ -327,11 +327,10 @@ export class RemoteConfigClient implements IRemoteConfigClient {
       }, timeout);
     });
 
+    const fetchPromise = this.getOrCreateFetchPromise();
+
     try {
-      const result: RemoteConfigInfo = (await Promise.race([
-        this.getOrCreateFetchPromise(),
-        timeoutPromise,
-      ])) as RemoteConfigInfo;
+      const result: RemoteConfigInfo = (await Promise.race([fetchPromise, timeoutPromise])) as RemoteConfigInfo;
 
       this.logger.debug('Remote config client subscription wait for remote mode returns from remote.');
       this.sendCallback(callbackInfo, result, 'remote');
@@ -340,6 +339,18 @@ export class RemoteConfigClient implements IRemoteConfigClient {
       this.logger.debug(
         'Remote config client subscription wait for remote mode exceeded timeout. Try to fetch from cache.',
       );
+      // The fetch is still in flight. When it completes, write its result to the cache so the
+      // next page load can use it, even though this subscriber has already fallen back to cache.
+      void fetchPromise
+        .then((lateResult) => {
+          if (lateResult.remoteConfig !== null) {
+            this.logger.debug('Remote config client caches the remote config that arrived after the timeout.');
+            void this.storage.setConfig(lateResult);
+          }
+        })
+        .catch(() => {
+          // A failed fetch leaves the existing cache in place.
+        });
       const result = await this.storage.fetchConfig();
       if (result.remoteConfig !== null) {
         this.logger.debug('Remote config client subscription wait for remote mode returns a cached copy.');
