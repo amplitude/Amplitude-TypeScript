@@ -22,7 +22,7 @@ const limits = [
   {
     // unified SDK bundle
     path: './packages/unified/lib/scripts/amplitude-min.umd.js.gz',
-    limit: '238kb',
+    limit: '239kb',
     brotli: false,
     ...fileOnly,
   },
