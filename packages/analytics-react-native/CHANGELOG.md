@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.15.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-react-native@1.14.2...@amplitude/analytics-react-native@1.15.0) (2026-12-02)
+
+
+### Features
+
+* **analytics-browser:** add video analytics (WIP) ([#1957](https://github.com/amplitude/Amplitude-TypeScript/issues/1957)) ([79460d3](https://github.com/amplitude/Amplitude-TypeScript/commit/79460d3982f3a3a39d7256969c59c913c39a1cf6))
+
+
+
+
+
+## [1.14.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-react-native@1.14.1...@amplitude/analytics-react-native@1.14.2) (2026-12-01)
+
+**Note:** Version bump only for package @amplitude/analytics-react-native
+
+
+
+
+
 ## [1.14.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-react-native@1.14.0...@amplitude/analytics-react-native@1.14.1) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/analytics-react-native

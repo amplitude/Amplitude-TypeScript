@@ -1,5 +1,6 @@
 import { DestinationPlugin } from '../types/plugin';
-import { Event } from '../types/event/event';
+import { DelayedEvent, Event } from '../types/event/event';
+import { Delay } from '../types/event/base-event';
 import { Result } from '../types/result';
 import { Status } from '../types/status';
 import {
@@ -13,6 +14,7 @@ import {
   INVALID_API_KEY,
   MAX_RETRIES_EXCEEDED_MESSAGE,
   MISSING_API_KEY_MESSAGE,
+  STALE_EVENT_OVERWRITTEN_MESSAGE,
   SUCCESS_MESSAGE,
   UNEXPECTED_ERROR_MESSAGE,
 } from '../types/messages';
@@ -32,13 +34,17 @@ import { EventCallback } from '../types/event-callback';
 import { IDiagnosticsClient } from '../diagnostics/diagnostics-client';
 import { isSuccessStatusCode } from '../utils/status-code';
 import { getStacktrace } from '../utils/debug';
+import { DelayedPayload, Payload } from '../types/payload';
 
 export interface Context {
   event: Event;
   attempts: number;
   callback: EventCallback;
   timeout: number;
+  delay?: Delay;
 }
+
+type DelayedEventsById = Record<string, Context[]>;
 
 const DEFAULT_AMPLITUDE_SERVER_URLS = new Set([
   AMPLITUDE_SERVER_URL,
@@ -58,6 +64,10 @@ const shouldCompressUploadBodyForRequest = (serverUrl: string, enableRequestBody
 function getErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+function isDelayedEvent(event: Event) {
+  return event.delay !== undefined && event.delay !== null;
 }
 
 export function getResponseBodyString(res: Response) {
@@ -98,6 +108,7 @@ export class Destination implements DestinationPlugin {
   // saveEvents() is skipped meanwhile, so the whole queue is saved once afterwards instead of once per event.
   isRestoringUnsentEvents = false;
   diagnosticsClient: IDiagnosticsClient | undefined;
+  inFlightDelayedEvents: Record<string, boolean> = {};
 
   constructor(context?: { diagnosticsClient: IDiagnosticsClient | undefined }) {
     this.diagnosticsClient = context?.diagnosticsClient;
@@ -124,6 +135,9 @@ export class Destination implements DestinationPlugin {
   }
 
   execute(event: Event): Promise<Result> {
+    // Repeated delayed events must not replay stale user-property updates.
+    // This also strips properties added by enrichment plugins.
+    if (event.delay) delete event.user_properties;
     // Assign insert_id for dropping invalid event later
     if (!event.insert_id) {
       event.insert_id = UUID();
@@ -136,10 +150,68 @@ export class Destination implements DestinationPlugin {
         callback: (result: Result) => resolve(result),
         timeout: 0,
       };
+      if (isDelayedEvent(event)) {
+        this.removeStaleDelayedEvents(event as DelayedEvent);
+      }
       this.queue.push(context);
       this.schedule(this.config.flushIntervalMillis);
       this.saveEvents();
     });
+  }
+
+  /**
+   * If a stale delayed event is sitting in the queue, and it is not in flight,
+   * remove it and resolve as "stale" with status code 0.
+   *
+   * If a matching delayed event is already in flight, clone `delay` onto the
+   * incoming event and set skipRemoval so the in-flight send does not drop the
+   * replacement. Earlier replacements waiting on the same send are discarded
+   * as stale so only the latest copy remains.
+   * @param incomingEvent { Event } the new event to check old events against
+   * @returns void
+   */
+  private removeStaleDelayedEvents(incomingEvent: DelayedEvent) {
+    try {
+      /* istanbul ignore next */
+      this.queue = this.queue.filter((context) => {
+        const targetEvent = context.event;
+
+        if (!isDelayedEvent(targetEvent)) {
+          return true;
+        }
+
+        // target event matches the incoming event if it has the same insert_id and delay id
+        // as the incoming event (the incoming event takes precedence)
+        const isMatchingEvent =
+          targetEvent.delay!.id === incomingEvent.delay.id && targetEvent.insert_id === incomingEvent.insert_id;
+
+        // do not filter out non matching events
+        if (!isMatchingEvent) {
+          return true;
+        }
+
+        // are there delayed events for this delay id currently in flight?
+        const areDelayedEventsInFlight = this.inFlightDelayedEvents[incomingEvent.delay.id];
+
+        // if they are, then protect the target event from being removed from the queue
+        // after the in-flight send completes by setting skipRemoval on the incoming event
+        if (areDelayedEventsInFlight) {
+          incomingEvent.delay = { ...incomingEvent.delay, skipRemoval: true };
+        }
+
+        // if events are not in flight, or if the target event is marked to skipRemoval,
+        // then the incoming event supersedes the target event, and target event should be dropped
+        if (!areDelayedEventsInFlight || targetEvent.delay?.skipRemoval) {
+          context.callback(buildResult(targetEvent, 0, STALE_EVENT_OVERWRITTEN_MESSAGE));
+          return false;
+        }
+
+        return true;
+      });
+      /* istanbul ignore next */
+    } catch (e) {
+      // swallow error
+    }
   }
 
   removeEventsExceedFlushMaxRetries(list: Context[]) {
@@ -209,17 +281,35 @@ export class Destination implements DestinationPlugin {
     this.resetSchedule();
 
     const list: Context[] = [];
+    const delayed: DelayedEventsById = {};
     const later: Context[] = [];
-    this.queue.forEach((context) => (context.timeout === 0 ? list.push(context) : later.push(context)));
+    this.queue.forEach((context) => {
+      if (context.timeout !== 0) {
+        later.push(context);
+      } else if (context.event.delay?.id) {
+        const delay = context.event.delay;
+        delayed[delay.id] = delayed[delay.id] || [];
+        delayed[delay.id].push(context);
+      } else {
+        list.push(context);
+      }
+    });
 
     const batches = chunk(list, this.config.flushQueueSize);
 
     // Promise.all() doesn't guarantee resolve order.
     // Sequentially resolve to make sure backend receives events in order
-    await batches.reduce(async (promise, batch) => {
+    const regularEventBatch = batches.reduce(async (promise, batch) => {
       await promise;
       return await this.send(batch, useRetry);
     }, Promise.resolve());
+    const eventPromises = [regularEventBatch];
+
+    if (Object.keys(delayed).length > 0) {
+      eventPromises.push(this.sendDelayedEvents(delayed, useRetry));
+    }
+
+    await Promise.all(eventPromises);
 
     // Mark current flush is done
     this.flushId = null;
@@ -227,32 +317,84 @@ export class Destination implements DestinationPlugin {
     this.scheduleEvents(this.queue);
   }
 
-  async send(list: Context[], useRetry = true) {
+  sendDelayedEvents(delayed: DelayedEventsById, useRetry: boolean) {
+    const eventPromises = [];
+    try {
+      for (const [delayId, contexts] of Object.entries(delayed)) {
+        this.inFlightDelayedEvents[delayId] = true;
+        const delayedEventsSend = this.send(contexts, useRetry, true);
+        eventPromises.push(delayedEventsSend);
+        delayedEventsSend.finally(() => {
+          delete this.inFlightDelayedEvents[delayId];
+        });
+      }
+    } catch (e) {
+      // swallow error
+    }
+    return eventPromises.reduce(async (promise, batch) => {
+      await promise;
+      return await batch;
+    }, Promise.resolve());
+  }
+
+  translatePayloadToDelayedPayload(payload: Payload & Partial<DelayedPayload>, list: Context[]): void {
+    const delayedEvents: Event[] = [];
+    const instantEvents: Event[] = [];
+    const delayedContexts: Context[] = [];
+    const instantContexts: Context[] = [];
+
+    list.forEach((context, index) => {
+      if (context.event.delay!.timeout) {
+        delayedEvents.push(payload.events[index]);
+        delayedContexts.push(context);
+      } else {
+        instantEvents.push(payload.events[index]);
+        instantContexts.push(context);
+      }
+    });
+
+    list.splice(0, list.length, ...delayedContexts, ...instantContexts);
+
+    /* istanbul ignore next */
+    payload.timeout = delayedContexts[0]?.event.delay!.timeout ?? 0;
+    payload.id = list[0].event.delay!.id;
+    payload.events = delayedEvents;
+    payload.instant_events = instantEvents;
+  }
+
+  async send(list: Context[], useRetry = true, delay?: boolean) {
     if (!this.config.apiKey) {
       return this.fulfillRequest(list, 400, MISSING_API_KEY_MESSAGE);
     }
 
-    const payload = {
+    const payload: Payload = {
       api_key: this.config.apiKey,
       events: list.map((context) => {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { extra, ...eventWithoutExtra } = context.event;
+        const { extra, delay, ...eventWithoutExtra } = context.event;
         return eventWithoutExtra;
       }),
       options: {
         min_id_length: this.config.minIdLength,
       },
       client_upload_time: new Date().toISOString(),
-      request_metadata: this.config.requestMetadata,
+      request_metadata: delay ? undefined : this.config.requestMetadata,
     };
-    this.config.requestMetadata = new RequestMetadata();
+    if (!delay) {
+      this.config.requestMetadata = new RequestMetadata();
+    }
 
     try {
-      const { serverUrl } = createServerConfig(this.config.serverUrl, this.config.serverZone, this.config.useBatch);
-      const shouldCompressUploadBody = shouldCompressUploadBodyForRequest(
+      let { serverUrl } = createServerConfig(this.config.serverUrl, this.config.serverZone, this.config.useBatch);
+      let shouldCompressUploadBody = shouldCompressUploadBodyForRequest(
         serverUrl,
         this.config.enableRequestBodyCompression,
       );
+      if (delay) {
+        serverUrl = this.config.delayedEventsServerUrl || `${serverUrl}/delayed`;
+        this.translatePayloadToDelayedPayload(payload, list);
+        shouldCompressUploadBody = false; // delayed events doesn't support compression
+      }
       const res = await this.config.transportProvider.send(serverUrl, payload, shouldCompressUploadBody);
       if (res === null) {
         this.fulfillRequest(list, 0, UNEXPECTED_ERROR_MESSAGE);
@@ -448,9 +590,19 @@ export class Destination implements DestinationPlugin {
    * This is called on response comes back for a request
    */
   removeEvents(eventsToRemove: Context[]) {
+    const insertIdsBeingRemoved = new Set(eventsToRemove.map((context) => context.event.insert_id));
+
     // Remove only the exact fulfilled Context instances so duplicate insert_id events remain queued.
     const toRemove = new Set(eventsToRemove);
-    this.queue = this.queue.filter((queuedContext) => !toRemove.has(queuedContext));
+    this.queue = this.queue.filter(
+      (queuedContext) => !toRemove.has(queuedContext) || queuedContext.event.delay?.skipRemoval,
+    );
+
+    this.queue.forEach((context) => {
+      if (context.event.delay?.skipRemoval && insertIdsBeingRemoved.has(context.event.insert_id)) {
+        delete context.event.delay.skipRemoval;
+      }
+    });
 
     this.saveEvents();
   }
