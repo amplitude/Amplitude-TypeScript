@@ -888,6 +888,26 @@ describe('createEventsManager', () => {
       expect(mockIDBStore.cleanUpSessionEventsStore).toHaveBeenCalledWith(123, 1);
     });
 
+    test('IDB sequences drained by the fallback settle their IDB records, not memory-store ones', async () => {
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValueOnce([
+        { events: [mockEventString], sequenceId: 1, sessionId: 123 },
+      ]);
+      (mockIDBStore.addEventToCurrentSequence as jest.Mock).mockResolvedValue(undefined);
+      const eventsManager = await createEventsManager<'replay'>({ config, type: 'replay', storeType: 'idb' });
+      eventsManager.addEvent({ event: { type: 'replay', data: mockEventString }, sessionId: 123, deviceId: '1a2b3c' });
+
+      capturedOnPersistentFailure?.();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const trackDestinationInstance = (SessionReplayTrackDestination as jest.Mock).mock.instances[0];
+      const { onComplete, onRetryExhausted } = (trackDestinationInstance.sendEventsList as jest.Mock).mock.calls[0][0];
+      await onComplete();
+      await onRetryExhausted();
+      expect(mockIDBStore.cleanUpSessionEventsStore).toHaveBeenCalledWith(123, 1);
+      expect(mockIDBStore.markRetryExhausted).toHaveBeenCalledWith(123, 1);
+    });
+
     test('skips IDB drain when no deviceId is known yet', async () => {
       await createEventsManager<'replay'>({ config, type: 'replay', storeType: 'idb' });
       // no addEvent / sendStoredEvents call, so lastKnownDeviceId is still undefined

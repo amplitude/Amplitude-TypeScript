@@ -85,7 +85,8 @@ export const createEventsManager = async <Type extends EventType>({
     if (!usingIdbStore) return;
     usingIdbStore = false;
     config.loggerProvider.warn('IDB store is experiencing repeated failures; falling back to in-memory event store.');
-    const sequences = lastKnownDeviceId ? await store.getSequencesToSend() : undefined;
+    const idbStore = store;
+    const sequences = lastKnownDeviceId ? await idbStore.getSequencesToSend() : undefined;
     store = getMemoryStore();
     if (sequences && lastKnownDeviceId) {
       const deviceId = lastKnownDeviceId;
@@ -95,6 +96,8 @@ export const createEventsManager = async <Type extends EventType>({
           events: seq.events,
           sessionId: seq.sessionId,
           deviceId: seq.deviceId ?? deviceId,
+          // These records live in the IDB store, not the memory store `store` now points at.
+          sequenceStore: idbStore,
         });
       });
     }
@@ -177,11 +180,15 @@ export const createEventsManager = async <Type extends EventType>({
     sessionId,
     deviceId,
     sequenceId,
+    // The store this batch's record lives in. Bound now: a mid-page fallback to the memory store
+    // reassigns `store`, and its sequence ids overlap with the IDB store's.
+    sequenceStore = store,
   }: {
     events: string[];
     sessionId: string | number;
     deviceId: string;
     sequenceId?: number;
+    sequenceStore?: EventsStore<number>;
   }) => {
     // Backstop for events that entered IDB before the per-event size guard in
     // addCompressedEventToManager (e.g. stored by a previous SDK version or via
@@ -212,7 +219,7 @@ export const createEventsManager = async <Type extends EventType>({
       );
     }
     if (events.length === 0) {
-      store.cleanUpSessionEventsStore(sessionId, sequenceId).catch((e) => {
+      sequenceStore.cleanUpSessionEventsStore(sessionId, sequenceId).catch((e) => {
         config.loggerProvider.warn('Failed to clean up session replay events store:', e);
       });
       return;
@@ -230,9 +237,6 @@ export const createEventsManager = async <Type extends EventType>({
         });
     }
 
-    // Bind the store this batch's record lives in: a mid-page fallback to the memory store
-    // reassigns `store`, and its sequence ids overlap with the IDB store's.
-    const sequenceStore = store;
     trackDestination.sendEventsList({
       events: events,
       sessionId: sessionId,
