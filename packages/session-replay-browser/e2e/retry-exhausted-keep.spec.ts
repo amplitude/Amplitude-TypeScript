@@ -23,7 +23,7 @@ import {
  * cleared cookies) would attach the batch to a different replay.
  */
 
-// DB name derived from the apiKey in sr-capture-test.html ('d90c5cf09ca2546a1626272906b99a76').
+// IDB name used by the test page: the first 10 characters of its apiKey (see sr-capture-test.html).
 const IDB_NAME = 'd90c5cf09c_amp_session_replay_events';
 const LOG_LEVEL_WARN = 2;
 const KEPT_LOG = 'keeping it stored to retry on the next page load';
