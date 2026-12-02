@@ -3708,7 +3708,8 @@ describe('SessionReplay', () => {
 
     describe('initialize', () => {
       test('does not record when the session has expired', async () => {
-        await initWithExpiry();
+        const { config } = await initWithExpiry();
+        config.minSessionDurationMs = 3000;
         lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
         const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
         await sessionReplay.initialize();
@@ -3718,8 +3719,21 @@ describe('SessionReplay', () => {
         );
       });
 
+      test.each([
+        ['no min duration', undefined],
+        ['a min duration of 0', 0],
+      ])('still records an expired session when there is %s', async (_label, minSessionDurationMs) => {
+        const { config } = await initWithExpiry();
+        config.minSessionDurationMs = minSessionDurationMs;
+        lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
+        const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
+        await sessionReplay.initialize();
+        expect(recordEventsSpy).toHaveBeenCalled();
+      });
+
       test('records when the last event is within the session timeout', async () => {
-        await initWithExpiry();
+        const { config } = await initWithExpiry();
+        config.minSessionDurationMs = 3000;
         lastEventTime = Date.now() - SESSION_TIMEOUT + 1000;
         const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
         await sessionReplay.initialize();
@@ -3727,7 +3741,8 @@ describe('SessionReplay', () => {
       });
 
       test('records when there is no last event time', async () => {
-        await initWithExpiry();
+        const { config } = await initWithExpiry();
+        config.minSessionDurationMs = 3000;
         lastEventTime = undefined;
         const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
         await sessionReplay.initialize();
@@ -3744,7 +3759,8 @@ describe('SessionReplay', () => {
       });
 
       test('starts recording once setSessionId brings a new session', async () => {
-        await initWithExpiry();
+        const { config } = await initWithExpiry();
+        config.minSessionDurationMs = 3000;
         lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
         const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
         await sessionReplay.initialize();

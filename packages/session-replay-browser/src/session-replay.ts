@@ -989,7 +989,13 @@ export class SessionReplay implements AmplitudeSessionReplay {
     // On page load the Analytics SDK restores the previous session id even when it has
     // expired, and only starts a new one when its first event fires. Don't record under the
     // expired id; recording starts when setSessionId() brings the new session.
-    if (this.config && this.getAnalyticsSessionExpiredAt(this.config) !== undefined) {
+    // Only when a min duration is set: that is the case where the stale id leads to a
+    // 0s replay. Without it, keep the old behavior so no content before the first event is lost.
+    if (
+      this.config &&
+      (this.config.minSessionDurationMs ?? 0) > 0 &&
+      this.getAnalyticsSessionExpiredAt(this.config) !== undefined
+    ) {
       this.loggerProvider.log(
         `Session ${this.identifiers.sessionId} has expired, waiting for a new session before recording.`,
       );
