@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [0.8.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-url-enrichment-browser@0.7.40...@amplitude/plugin-page-url-enrichment-browser@0.8.0) (2026-12-02)
+
+
+### Features
+
+* **analytics-browser:** add video analytics (WIP) ([#1957](https://github.com/amplitude/Amplitude-TypeScript/issues/1957)) ([79460d3](https://github.com/amplitude/Amplitude-TypeScript/commit/79460d3982f3a3a39d7256969c59c913c39a1cf6))
+
+
+
+
+
+## [0.7.40](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-url-enrichment-browser@0.7.39...@amplitude/plugin-page-url-enrichment-browser@0.7.40) (2026-12-01)
+
+**Note:** Version bump only for package @amplitude/plugin-page-url-enrichment-browser
+
+
+
+
+
 ## [0.7.39](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-url-enrichment-browser@0.7.38...@amplitude/plugin-page-url-enrichment-browser@0.7.39) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/plugin-page-url-enrichment-browser

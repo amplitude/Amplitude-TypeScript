@@ -8,7 +8,7 @@ const limits = [
   {
     // analytics-browser bundle
     path: './packages/analytics-browser/lib/scripts/amplitude-min.js.gz',
-    limit: '71kb',
+    limit: '77kb',
     brotli: false,
     ...fileOnly,
   },
@@ -22,7 +22,7 @@ const limits = [
   {
     // unified SDK bundle
     path: './packages/unified/lib/scripts/amplitude-min.umd.js.gz',
-    limit: '235kb',
+    limit: '238kb',
     brotli: false,
     ...fileOnly,
   },
