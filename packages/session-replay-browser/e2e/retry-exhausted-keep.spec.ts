@@ -23,8 +23,9 @@ import {
  * cleared cookies) would attach the batch to a different replay.
  */
 
-// IDB name used by the test page: the first 10 characters of its apiKey (see sr-capture-test.html).
-const IDB_NAME = 'd90c5cf09c_amp_session_replay_events';
+// The SDK names its replay events database '<apiKey prefix>_amp_session_replay_events'. The test
+// finds it by this suffix (indexedDB.databases()) so it does not depend on the page's api key.
+const IDB_NAME_SUFFIX = '_amp_session_replay_events';
 const LOG_LEVEL_WARN = 2;
 const KEPT_LOG = 'keeping it stored to retry on the next page load';
 
@@ -75,8 +76,10 @@ const DEVICE_ID_AFTER_RELOAD = 'device-after-reload';
 
 function getPersistedFullSnapshotCount(page: Page): Promise<number> {
   return page.evaluate(
-    ({ dbName, fsType }): Promise<number> =>
-      new Promise((resolve, reject) => {
+    async ({ dbNameSuffix, fsType }): Promise<number> => {
+      const dbName = (await indexedDB.databases()).find((d) => d.name?.endsWith(dbNameSuffix))?.name;
+      if (!dbName) return 0;
+      return new Promise((resolve, reject) => {
         const req = indexedDB.open(dbName);
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
@@ -94,8 +97,9 @@ function getPersistedFullSnapshotCount(page: Page): Promise<number> {
           tx.oncomplete = () => resolve(count);
           tx.onerror = () => reject(tx.error);
         };
-      }),
-    { dbName: IDB_NAME, fsType: EVENT_FULL_SNAPSHOT },
+      });
+    },
+    { dbNameSuffix: IDB_NAME_SUFFIX, fsType: EVENT_FULL_SNAPSHOT },
   );
 }
 
@@ -183,8 +187,10 @@ type PersistedRecord = { retryExhaustedCount: number; fullSnapshotTimestamps: nu
 
 function getPersistedRecords(page: Page): Promise<PersistedRecord[]> {
   return page.evaluate(
-    ({ dbName, fsType }): Promise<PersistedRecord[]> =>
-      new Promise((resolve, reject) => {
+    async ({ dbNameSuffix, fsType }): Promise<PersistedRecord[]> => {
+      const dbName = (await indexedDB.databases()).find((d) => d.name?.endsWith(dbNameSuffix))?.name;
+      if (!dbName) return [];
+      return new Promise((resolve, reject) => {
         const req = indexedDB.open(dbName);
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
@@ -210,8 +216,9 @@ function getPersistedRecords(page: Page): Promise<PersistedRecord[]> {
           tx.oncomplete = () => resolve(records);
           tx.onerror = () => reject(tx.error);
         };
-      }),
-    { dbName: IDB_NAME, fsType: EVENT_FULL_SNAPSHOT },
+      });
+    },
+    { dbNameSuffix: IDB_NAME_SUFFIX, fsType: EVENT_FULL_SNAPSHOT },
   );
 }
 
