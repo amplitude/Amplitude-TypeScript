@@ -127,6 +127,13 @@ export class SessionReplay implements AmplitudeSessionReplay {
   private semanticAdapter?: ReplaySemanticAdapter;
   private recordEventsInFlight = false;
   /**
+   * The restored session id that `initialize()` found expired. Every path into
+   * `_recordEvents()` (focus, visibility, targeting, `start()`) skips recording while
+   * it is still the current session and still expired. A new session id from
+   * `setSessionId()` ends the wait, independent of when Analytics updates lastEventTime.
+   */
+  private expiredSessionIdOnLoad?: string | number;
+  /**
    * When false, capture is paused by a customer `stop()` (or `shutdown()`) call.
    * Focus/targeting/session-change paths still invoke `recordEvents()`, but
    * `getShouldRecord()` will refuse to start rrweb until `start()` or a new `init()`.
@@ -291,6 +298,10 @@ export class SessionReplay implements AmplitudeSessionReplay {
    * Recording continues: if no Analytics event comes, the session passes again and the
    * content is kept. Returns the start time to measure from.
    */
+  private isWaitingForNewSession(config: SessionReplayJoinedConfig, sessionId: string | number): boolean {
+    return sessionId === this.expiredSessionIdOnLoad && this.getAnalyticsSessionExpiredAt(config) !== undefined;
+  }
+
   private restartMinDurationClockIfSessionExpired(config: SessionReplayJoinedConfig, startTime: number): number {
     const expiredAt = this.getAnalyticsSessionExpiredAt(config);
     if (expiredAt === undefined || startTime > expiredAt) return startTime;
@@ -996,6 +1007,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
       (this.config.minSessionDurationMs ?? 0) > 0 &&
       this.getAnalyticsSessionExpiredAt(this.config) !== undefined
     ) {
+      this.expiredSessionIdOnLoad = this.identifiers.sessionId;
       this.loggerProvider.log(
         `Session ${this.identifiers.sessionId} has expired, waiting for a new session before recording.`,
       );
@@ -1184,6 +1196,10 @@ export class SessionReplay implements AmplitudeSessionReplay {
       // callback holds the previous session id, so it would otherwise keep
       // uploading events under that id.
       if (this.recordCancelCallback) this.stopRecordingEvents();
+      return;
+    }
+    if (this.isWaitingForNewSession(config, sessionId)) {
+      this.loggerProvider.log(`Session ${sessionId} has expired, waiting for a new session before recording.`);
       return;
     }
     this.markRecordingStarted(sessionId, config.apiKey);

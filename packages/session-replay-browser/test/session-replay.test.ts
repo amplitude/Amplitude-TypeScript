@@ -3771,6 +3771,38 @@ describe('SessionReplay', () => {
         await sessionReplay.setSessionId(456).promise;
         expect(recordEventsSpy).toHaveBeenCalled();
       });
+
+      const skipOnLoad = async () => {
+        const { config } = await initWithExpiry();
+        config.minSessionDurationMs = 3000;
+        lastEventTime = Date.now() - SESSION_TIMEOUT - 1;
+        await sessionReplay.initialize();
+        mockRecordFunction.mockClear();
+      };
+
+      test('other entry points (focus, targeting, start) do not record under the expired session', async () => {
+        await skipOnLoad();
+        await sessionReplay.recordEvents(false);
+        await sessionReplay.start().promise;
+        expect(mockRecordFunction).not.toHaveBeenCalled();
+        expect(mockLoggerProvider.log).toHaveBeenCalledWith(
+          'Session 123 has expired, waiting for a new session before recording.',
+        );
+      });
+
+      test('records a new session even if the old lastEventTime is still set', async () => {
+        await skipOnLoad();
+        // setSessionId can reach recordEvents before Analytics clears lastEventTime.
+        await sessionReplay.setSessionId(456).promise;
+        expect(mockRecordFunction).toHaveBeenCalled();
+      });
+
+      test('records again once Analytics extends the expired session', async () => {
+        await skipOnLoad();
+        lastEventTime = Date.now();
+        await sessionReplay.recordEvents(false);
+        expect(mockRecordFunction).toHaveBeenCalled();
+      });
     });
 
     describe('min duration clock', () => {
