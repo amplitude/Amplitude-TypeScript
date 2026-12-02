@@ -32,11 +32,15 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@amplitude/rrdom@2.1.5'
+  - '@amplitude/rrdom@2.1.7'
   - '@amplitude/rrweb-plugin-console-record@2.1.5'
+  - '@amplitude/rrweb-plugin-console-record@2.1.8'
   - '@amplitude/rrweb-record@2.1.5'
+  - '@amplitude/rrweb-record@2.1.8'
   - '@amplitude/rrweb-snapshot@2.1.5'
   - '@amplitude/rrweb-types@2.1.5'
   - '@amplitude/rrweb@2.1.5'
+  - '@amplitude/rrweb@2.1.8'
 
 # Metro cannot resolve packages from pnpm's symlinked .pnpm store, so use a
 # flat node_modules layout. The workspace example at examples/react-native/app
