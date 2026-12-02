@@ -550,8 +550,18 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
     if (!sequenceId) {
       return;
     }
+    let errorLogged = false;
     try {
       const tx = this.db.transaction(sequencesToSendKey, 'readwrite');
+      // Handle tx.done right away: if get/put/delete rejects, control jumps to the catch below and
+      // tx.done is never awaited, so its rejection would otherwise go unhandled. errorLogged keeps
+      // the same failure from being logged and counted twice.
+      tx.done.catch((e: unknown) => {
+        if (!errorLogged) {
+          logIdbError(this.loggerProvider, `${STORAGE_FAILURE}: ${e as string}`, e);
+          this.recordFailure();
+        }
+      });
       const record = await tx.store.get(sequenceId);
       if (record) {
         const retryExhaustedCount = (record.retryExhaustedCount ?? 0) + 1;
@@ -565,9 +575,9 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
           await tx.store.put({ ...record, retryExhaustedCount });
         }
       }
-      await tx.done;
       this.recordSuccess();
     } catch (e) {
+      errorLogged = true;
       logIdbError(this.loggerProvider, `${STORAGE_FAILURE}: ${e as string}`, e);
       this.recordFailure();
     }

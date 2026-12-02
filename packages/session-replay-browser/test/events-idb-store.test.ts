@@ -649,6 +649,64 @@ describe('SessionReplayEventsIDBStore', () => {
       await eventsStorage?.markRetryExhausted(123, 1);
       expect(mockLoggerProvider.warn).toHaveBeenCalled();
     });
+    const mockMarkRetryExhaustedTx = (store: Record<string, jest.Mock>, done: Promise<void>) => {
+      const mockDB = {
+        transaction: jest.fn().mockReturnValue({ store, done }),
+      } as unknown as IDBPDatabase<SessionReplayDB>;
+      jest.spyOn(EventsIDBStore, 'createStore').mockResolvedValue(mockDB);
+    };
+    test('handles tx.done rejecting after get rejects, and logs the failure once', async () => {
+      const abortError = new DOMException('The transaction was aborted.', 'AbortError');
+      // As in a browser: the request fails first, then the transaction aborts. tx.done is not
+      // pre-handled here, so if the store left it unhandled the test run would fail.
+      let abortTx: (e: unknown) => void = () => undefined;
+      const txDone = new Promise<void>((_resolve, reject) => {
+        abortTx = reject;
+      });
+      mockMarkRetryExhaustedTx({ get: jest.fn().mockRejectedValue(abortError) }, txDone);
+      const onPersistentFailure = jest.fn();
+      const eventsStorage = await SessionReplayEventsIDBStore.new('replay', {
+        apiKey,
+        loggerProvider: mockLoggerProvider,
+        onPersistentFailure,
+        consecutiveFailureThreshold: 2,
+      });
+
+      await eventsStorage?.markRetryExhausted(123, 1);
+      abortTx(abortError);
+      // Let the store's tx.done handler run (fake timers are on, so flush microtasks directly).
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      expect(mockLoggerProvider.debug).toHaveBeenCalledTimes(1);
+      expect(mockLoggerProvider.debug).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to store session replay events in IndexedDB'),
+      );
+      // Counted once, not twice: one more failure is needed to reach the threshold of 2.
+      expect(onPersistentFailure).not.toHaveBeenCalled();
+    });
+    test('logs the failure when the transaction aborts after put succeeds', async () => {
+      const abortError = new DOMException('The transaction was aborted.', 'AbortError');
+      const txDone = Promise.reject(abortError);
+      // eslint-disable-next-line @typescript-eslint/no-empty-function
+      txDone.catch(() => {}); // the store attaches its own handler; this only silences the test runner
+      mockMarkRetryExhaustedTx(
+        {
+          get: jest.fn().mockResolvedValue({ sessionId: 123, events: [mockEventString], sequenceId: 1 }),
+          put: jest.fn().mockResolvedValue(1),
+        },
+        txDone,
+      );
+      const eventsStorage = await SessionReplayEventsIDBStore.new('replay', {
+        apiKey,
+        loggerProvider: mockLoggerProvider,
+      });
+
+      await eventsStorage?.markRetryExhausted(123, 1);
+      await Promise.resolve();
+      expect(mockLoggerProvider.debug).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to store session replay events in IndexedDB'),
+      );
+      expect(mockLoggerProvider.warn).not.toHaveBeenCalled();
+    });
   });
 
   describe('persistent failure tracking', () => {
