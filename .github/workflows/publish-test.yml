@@ -98,6 +98,20 @@ jobs:
           echo "export const VERSION = '$PACKAGE_VERSION';" > src/version.ts
           echo "Set @amplitude/plugin-stub-browser to $PACKAGE_VERSION"
 
+      # Sets up pnpm/Node (with the npm registry-url that OIDC publishing needs),
+      # installs dependencies, builds the package and its workspace dependencies
+      # (lib/ is gitignored, so without this the published package would be empty),
+      # and configures the AWS credentials used by the S3 upload in `publish`.
+      # This must run after "Set package version" so the bundle reports that version.
+      - name: Build
+        uses: ./.github/actions/build-and-test
+        with:
+          node-version: ${{ matrix.node-version }}
+          package-scope: '@amplitude/plugin-stub-browser'
+          run-tests: 'false'
+          run-lint: 'false'
+          configure-git: 'false'
+
       - name: Publish SDK packages to NPM
         run: |
           GH_TOKEN=${{ steps.app-token.outputs.token }} pnpm -r --filter "@amplitude/plugin-stub-browser" publish --no-git-checks
