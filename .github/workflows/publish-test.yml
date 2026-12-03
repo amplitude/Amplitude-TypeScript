@@ -1,0 +1,162 @@
+name: Publish v2.x
+
+on:
+  workflow_dispatch:
+    inputs:
+      releaseType:
+        type: choice
+        description: Release type (release for main branch, prerelease for feature branches)
+        required: true
+        default: prerelease
+        options:
+          - release
+          - prerelease
+          - dry-run
+      branch:
+        type: string
+        description: Branch to create pre-release from (only applies to prerelease/dry-run).
+        required: false
+      skipLernaVersion:
+        type: boolean
+        description: Skip `lerna version` and E2E for release/prerelease recovery runs, then only run the publish step. Use this to recover from a partial npm publish where some packages were already released.
+        required: false
+        default: false
+
+jobs:
+  authorize:
+    name: Authorize and Verify Packages on NPM
+    runs-on: ubuntu-latest
+    steps:
+      # TODO: DO NOT MERGE THIS DELETION!!!
+      - name: ${{ github.actor }} permission check to do a release
+        run: |
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq '.permission')
+          case "$permission" in
+            write|admin) echo "Release permission check passed: $permission" ;;
+            *) echo "Release requires write access; $GITHUB_ACTOR has $permission access"; exit 1 ;;
+          esac
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The package check reads packages/*/package.json from the ref being published
+      # and calls `pnpm view`, so it needs the repo on disk plus Node and pnpm.
+      # No dependency install is required.
+      - name: Check out git repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          ref: ${{ github.event.inputs.branch || github.ref_name }}
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          install: 'false'
+
+      - name: Verify packages exist on npm
+        run: pnpm deploy:publish:check-packages
+
+  e2e:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    needs: [authorize]
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.1
+    outputs:
+      head_sha: ${{ steps.head-sha.outputs.sha }}
+
+    steps:
+      - name: Skip E2E for recovery publish
+        run: echo "Skipping E2E for test purposes. Bring it back b4 merging"
+
+      # TODO: DO NOT MERGE THIS DELETION!!!
+  build-and-test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+    needs: [authorize]
+
+    steps:
+      - name: Skip build and test for recovery publish
+        run: echo "Skipping build and test for test purposes. Bring it back b4 merging"
+
+  e2e-react-native:
+    name: E2E Tests - React Native (${{ matrix.platform }}, newArch=${{ matrix.new-arch }})
+    runs-on: ${{ matrix.runs-on }}
+    needs: [authorize]
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            new-arch: 'true'
+            runs-on: macos-15
+          - platform: ios
+            new-arch: 'false'
+            runs-on: macos-15
+          - platform: android
+            new-arch: 'true'
+            runs-on: ubuntu-latest
+          - platform: android
+            new-arch: 'false'
+            runs-on: ubuntu-latest
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+
+    steps:
+      - name: Skip E2E for recovery publish
+        run: echo "Skipping E2E for test purposes. Bring it back b4 merging"
+
+  deploy:
+    name: Publish SDK packages
+    runs-on: ubuntu-latest
+    environment: npm-release
+    needs: [authorize, build-and-test, e2e, e2e-react-native]
+    if: ${{ github.event.inputs.releaseType == 'release' }}
+    permissions:
+      id-token: write # Required for OIDC
+      contents: write
+    strategy:
+      matrix:
+        node-version: [24.x] # Node 24.6+ bundles npm 11.5.1+ for OIDC; pnpm 11 needs Node 22+.
+
+    steps:
+      - name: Validate protected branch
+        env:
+          REF: ${{ github.event.inputs.branch || github.ref_name }}
+        run: |
+          case "$REF" in
+            main)
+              echo "✅ Branch check passed: main"
+              ;;
+            hotfix/*)
+              echo "✅ Branch check passed: hotfix branch ($REF)"
+              ;;
+            *)
+              echo "❌ Deploy can only run from main or hotfix/* branches."
+              echo "Current branch: $REF"
+              exit 1
+              ;;
+          esac
+
+      # Mint a short-lived GitHub App installation token. The app is on the branch
+      # ruleset bypass list, so it can push the lerna version commit + tags directly
+      # to the protected branch (a plain PAT/GITHUB_TOKEN is rejected by the ruleset).
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
+          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
+
+      - name: Check out git repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+          ref: ${{ github.event.inputs.branch || github.ref_name }}
+
+      - name: Publish SDK packages to NPM
+        run: |
+          GH_TOKEN=${{ steps.app-token.outputs.token }} pnpm deploy:publish
+        env:
+          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
