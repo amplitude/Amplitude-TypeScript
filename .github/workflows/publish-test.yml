@@ -1,0 +1,119 @@
+name: Publish Test Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      releaseType:
+        type: choice
+        description: Release type (release for main branch, prerelease for feature branches)
+        required: true
+        options:
+          - release
+          - dry-run
+      branch:
+        type: string
+        description: Branch to create pre-release from (only applies to prerelease/dry-run).
+        required: false
+      singlePackageVersion:
+        type: string
+        description: "@amplitude/plugin-stub-browser version to publish"
+        required: true
+
+jobs:
+  authorize:
+    name: Authorize and Verify Packages on NPM
+    runs-on: ubuntu-latest
+    steps:
+      - name: ${{ github.actor }} permission check to do a release
+        run: |
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq '.permission')
+          case "$permission" in
+            write|admin) echo "Release permission check passed: $permission" ;;
+            *) echo "Release requires write access; $GITHUB_ACTOR has $permission access"; exit 1 ;;
+          esac
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The package check reads packages/*/package.json from the ref being published
+      # and calls `pnpm view`, so it needs the repo on disk plus Node and pnpm.
+      # No dependency install is required.
+      - name: Check out git repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          ref: ${{ github.event.inputs.branch || github.ref_name }}
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          install: 'false'
+
+      - name: Verify packages exist on npm
+        run: pnpm deploy:publish:check-packages
+
+  deploy:
+    name: Publish SDK packages
+    runs-on: ubuntu-latest
+    environment: npm-release
+    needs: [authorize]
+    if: ${{ github.event.inputs.releaseType == 'release' }}
+    permissions:
+      id-token: write # Required for OIDC
+      contents: write
+    strategy:
+      matrix:
+        node-version: [24.x] # Node 24.6+ bundles npm 11.5.1+ for OIDC; pnpm 11 needs Node 22+.
+
+    steps:
+
+      # Mint a short-lived GitHub App installation token. The app is on the branch
+      # ruleset bypass list, so it can push the lerna version commit + tags directly
+      # to the protected branch (a plain PAT/GITHUB_TOKEN is rejected by the ruleset).
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
+          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
+
+      - name: Check out git repository
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+          ref: ${{ github.event.inputs.branch || github.ref_name }}
+
+      # Write the requested version into package.json and src/version.ts *before*
+      # building so the published bundle reports the same version. Uses `npm pkg set`
+      # (no lifecycle scripts) and passes the input via env to avoid script injection.
+      - name: Set package version
+        working-directory: packages/plugin-stub-browser
+        env:
+          PACKAGE_VERSION: ${{ github.event.inputs.singlePackageVersion }}
+        run: |
+          if ! [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "❌ Invalid version: '$PACKAGE_VERSION' (expected semver, e.g. 0.0.2 or 0.0.2-alpha.1)"
+            exit 1
+          fi
+          npm pkg set version="$PACKAGE_VERSION"
+          echo "export const VERSION = '$PACKAGE_VERSION';" > src/version.ts
+          echo "Set @amplitude/plugin-stub-browser to $PACKAGE_VERSION"
+
+      # Sets up pnpm/Node (with the npm registry-url that OIDC publishing needs),
+      # installs dependencies, builds the package and its workspace dependencies
+      # (lib/ is gitignored, so without this the published package would be empty),
+      # and configures the AWS credentials used by the S3 upload in `publish`.
+      # This must run after "Set package version" so the bundle reports that version.
+      - name: Build
+        uses: ./.github/actions/build-and-test
+        with:
+          node-version: ${{ matrix.node-version }}
+          package-scope: '@amplitude/plugin-stub-browser'
+          run-tests: 'false'
+          run-lint: 'false'
+          configure-git: 'false'
+
+      - name: Publish SDK packages to NPM
+        run: |
+          GH_TOKEN=${{ steps.app-token.outputs.token }} pnpm -r --filter "@amplitude/plugin-stub-browser" publish --no-git-checks
+        env:
+          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}

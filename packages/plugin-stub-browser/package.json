@@ -1,7 +1,6 @@
 {
   "name": "@amplitude/plugin-stub-browser",
-  "private": true,
-  "version": "0.0.1-alpha.1",
+  "version": "0.0.1",
   "description": "",
   "author": "Amplitude Inc",
   "homepage": "https://github.com/amplitude/Amplitude-TypeScript",
@@ -31,7 +30,6 @@
     "lint": "pnpm lint:eslint & pnpm lint:prettier",
     "lint:eslint": "eslint '{src,test}/**/*.ts'",
     "lint:prettier": "prettier --check \"{src,test}/**/*.ts\"",
-    "publish": "node ../../scripts/publish/upload-to-s3.js",
     "test": "jest",
     "typecheck": "tsc -p ./tsconfig.json",
     "version": "pnpm version-file && pnpm build",
