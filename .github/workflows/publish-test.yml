@@ -7,10 +7,8 @@ on:
         type: choice
         description: Release type (release for main branch, prerelease for feature branches)
         required: true
-        default: prerelease
         options:
           - release
-          - prerelease
           - dry-run
       branch:
         type: string
@@ -99,10 +97,10 @@ jobs:
           fi
           npm pkg set version="$PACKAGE_VERSION"
           echo "export const VERSION = '$PACKAGE_VERSION';" > src/version.ts
-          echo "Set @amplitude/dummy-package to $PACKAGE_VERSION"
+          echo "Set @amplitude/plugin-stub-browser to $PACKAGE_VERSION"
 
       - name: Publish SDK packages to NPM
         run: |
-          GH_TOKEN=${{ steps.app-token.outputs.token }} pnpm -r --filter "@amplitude/dummy-package" publish --no-git-checks
+          GH_TOKEN=${{ steps.app-token.outputs.token }} pnpm -r --filter "@amplitude/plugin-stub-browser" publish --no-git-checks
         env:
           S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
