@@ -55,6 +55,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [authorize]
     if: ${{ github.event.inputs.releaseType == 'release' }}
+    # AMPLITUDE_DEV_EXP_* and S3 secrets are scoped to this environment (same as publish-v2.yml).
+    environment: npm-release
     permissions:
       id-token: write # Required for OIDC
       contents: write
