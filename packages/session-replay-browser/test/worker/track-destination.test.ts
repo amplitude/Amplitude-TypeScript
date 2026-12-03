@@ -161,7 +161,7 @@ describe('worker/track-destination', () => {
     expect(mockPostMessage).toHaveBeenCalledWith({ type: 'complete', id: '3', skipCode: null });
   });
 
-  test('posts warn with max retries message when retries exhausted', async () => {
+  test('reports retryExhausted (and no warn) when transient retries are exhausted', async () => {
     const realSetTimeout = global.setTimeout;
     jest
       .spyOn(global, 'setTimeout')
@@ -178,14 +178,46 @@ describe('worker/track-destination', () => {
     });
 
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(mockPostMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'warn',
-        id: '4',
-        message: 'Session replay event batch rejected due to exceeded retry count',
-      }),
-    );
-    expect(mockPostMessage).toHaveBeenCalledWith({ type: 'complete', id: '4' });
+    // The main thread logs the kept-for-next-load warning; the worker must not log "rejected".
+    expect(mockPostMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'warn', id: '4' }));
+    expect(mockPostMessage).toHaveBeenCalledWith({ type: 'complete', id: '4', retryExhausted: true });
+  });
+
+  test('reports retryExhausted when every attempt times out', async () => {
+    const realSetTimeout = global.setTimeout;
+    jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation((fn) => realSetTimeout(fn, 0) as unknown as ReturnType<typeof setTimeout>);
+
+    const abortError = new Error('aborted');
+    abortError.name = 'AbortError';
+    mockFetch.mockRejectedValue(abortError);
+
+    await invokeOnMessage({
+      type: 'send',
+      id: '4b',
+      payload: basePayload,
+      context: { ...baseContext, flushMaxRetries: 2 },
+      useRetry: true,
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockPostMessage).toHaveBeenCalledWith({ type: 'complete', id: '4b', retryExhausted: true });
+  });
+
+  test('completes without retryExhausted on a non-retryable failure', async () => {
+    mockFetch.mockResolvedValue({ status: 400 });
+
+    await invokeOnMessage({
+      type: 'send',
+      id: '4c',
+      payload: basePayload,
+      context: { ...baseContext, flushMaxRetries: 2 },
+      useRetry: true,
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockPostMessage).toHaveBeenCalledWith({ type: 'complete', id: '4c' });
   });
 
   test('does not retry when useRetry is false', async () => {

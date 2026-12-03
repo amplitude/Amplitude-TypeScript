@@ -69,6 +69,12 @@ export const MAX_KEEPALIVE_BYTES = 64 * 1024; // browser keepalive budget shared
 // head-of-line blocking that stalls every queued batch behind it. We abort after this
 // many ms so each send always settles and the queue keeps draining.
 export const SEND_TIMEOUT_MS = 10_000;
+/**
+ * How many times a stored batch may exhaust its retries on transient failures before it is
+ * dropped. Each time it does, the batch is kept for the next page load; this bounds how long
+ * a batch the endpoint keeps rejecting (e.g. a proxy returning 503) stays stored and re-sent.
+ */
+export const MAX_RETRY_EXHAUSTED_COUNT = 3;
 
 // Server returns 200 + this header for "no-retry" drops (throttle / capture disabled / out-of-range).
 // See projects/sessionreplay/sessionreplay-ingestion/.../SessionReplayError.java.

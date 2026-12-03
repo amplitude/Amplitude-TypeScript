@@ -2,7 +2,7 @@ import { Events, SendingSequencesReturn } from '../typings/session-replay';
 import { BaseEventsStore } from './base-events-store';
 
 export class InMemoryEventsStore extends BaseEventsStore<number> {
-  private finalizedSequences: Record<number, { sessionId: string | number; events: string[] }> = {};
+  private finalizedSequences: Record<number, { sessionId: string | number; events: string[]; deviceId?: string }> = {};
   private sequences: Record<string | number, string[]> = {};
   private sequenceId = 0;
   private emptyFilteredCount = 0;
@@ -11,12 +11,13 @@ export class InMemoryEventsStore extends BaseEventsStore<number> {
     this.sequences[sessionId] = [];
   }
 
-  private addSequence(sessionId: string | number): SendingSequencesReturn<number> {
+  private addSequence(sessionId: string | number, deviceId?: string): SendingSequencesReturn<number> {
     const sequenceId = this.sequenceId++;
     const events = [...this.sequences[sessionId]];
-    this.finalizedSequences[sequenceId] = { sessionId, events };
+    const deviceIdField = deviceId ? { deviceId } : {};
+    this.finalizedSequences[sequenceId] = { sessionId, events, ...deviceIdField };
     this.resetCurrentSequence(sessionId);
-    return { sequenceId, events, sessionId };
+    return { sequenceId, events, sessionId, ...deviceIdField };
   }
 
   // Sampled (1 in 100) debug log so we can observe whether the store-layer guards
@@ -32,7 +33,7 @@ export class InMemoryEventsStore extends BaseEventsStore<number> {
 
   async getSequencesToSend(): Promise<SendingSequencesReturn<number>[] | undefined> {
     const result: SendingSequencesReturn<number>[] = [];
-    for (const [sequenceId, { sessionId, events }] of Object.entries(this.finalizedSequences)) {
+    for (const [sequenceId, { sessionId, events, deviceId }] of Object.entries(this.finalizedSequences)) {
       if (events.length === 0) {
         // Prune in-place for consistency with the IDB store: by construction we
         // never write empty sequences anymore, so any empty entry is unambiguously
@@ -43,12 +44,15 @@ export class InMemoryEventsStore extends BaseEventsStore<number> {
         delete this.finalizedSequences[Number(sequenceId)];
         continue;
       }
-      result.push({ sequenceId: Number(sequenceId), sessionId, events });
+      result.push({ sequenceId: Number(sequenceId), sessionId, events, ...(deviceId ? { deviceId } : {}) });
     }
     return result;
   }
 
-  async storeCurrentSequence(sessionId: string | number): Promise<SendingSequencesReturn<number> | undefined> {
+  async storeCurrentSequence(
+    sessionId: string | number,
+    deviceId?: string,
+  ): Promise<SendingSequencesReturn<number> | undefined> {
     const buffered = this.sequences[sessionId];
     if (!buffered) {
       return undefined;
@@ -59,12 +63,13 @@ export class InMemoryEventsStore extends BaseEventsStore<number> {
       this.maybeLogEmptyFiltered('storeCurrentSequence');
       return undefined;
     }
-    return this.addSequence(sessionId);
+    return this.addSequence(sessionId, deviceId);
   }
 
   async addEventToCurrentSequence(
     sessionId: number,
     event: string,
+    deviceId?: string,
   ): Promise<SendingSequencesReturn<number> | undefined> {
     if (!this.sequences[sessionId]) {
       this.resetCurrentSequence(sessionId);
@@ -81,7 +86,7 @@ export class InMemoryEventsStore extends BaseEventsStore<number> {
       if (this.sequences[sessionId].length === 0) {
         this.maybeLogEmptyFiltered('addEventToCurrentSequence');
       } else {
-        sequenceReturn = this.addSequence(sessionId);
+        sequenceReturn = this.addSequence(sessionId, deviceId);
       }
     }
 
@@ -100,5 +105,11 @@ export class InMemoryEventsStore extends BaseEventsStore<number> {
     if (sequenceId !== undefined) {
       delete this.finalizedSequences[sequenceId];
     }
+  }
+
+  // Nothing re-reads this store on a later page load, so keeping the batch would only hold
+  // it in memory for the rest of the page.
+  async markRetryExhausted(sessionId: number, sequenceId?: number): Promise<void> {
+    return this.cleanUpSessionEventsStore(sessionId, sequenceId);
   }
 }

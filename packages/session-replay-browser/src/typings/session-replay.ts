@@ -41,6 +41,12 @@ export type SessionReplayDestination = {
   sampleRate: number;
   serverZone?: keyof typeof ServerZone;
   onComplete: () => Promise<void>;
+  /**
+   * Called instead of `onComplete` when every attempt failed with a transient error and the
+   * batch is kept for the next page load. Lets the store count such failures and eventually
+   * drop the batch. Not called for batches without a stored record.
+   */
+  onRetryExhausted?: () => Promise<void>;
 } & SessionReplayDestinationSessionMetadata;
 
 export interface SessionReplayDestinationContext extends SessionReplayDestination {
@@ -52,6 +58,12 @@ export interface SendingSequencesReturn<KeyType> {
   sequenceId: KeyType;
   sessionId: string | number;
   events: Events;
+  /**
+   * Device id the batch was first sent with. Persisted so a batch re-sent on a later page
+   * load keeps its original replay id even if the device id has changed since. Absent on
+   * records written by older SDK versions and on batches promoted from another tab.
+   */
+  deviceId?: string;
 }
 
 /**
@@ -61,8 +73,12 @@ export interface EventsStore<KeyType> {
   getSequencesToSend(): Promise<SendingSequencesReturn<KeyType>[] | undefined>;
   /**
    * Moves current sequence of events to long term storage and resets short term storage.
+   * `deviceId` is persisted with the moved batch (see SendingSequencesReturn.deviceId).
    */
-  storeCurrentSequence(sessionId: string | number): Promise<SendingSequencesReturn<KeyType> | undefined>;
+  storeCurrentSequence(
+    sessionId: string | number,
+    deviceId?: string,
+  ): Promise<SendingSequencesReturn<KeyType> | undefined>;
   /**
    * Adds events to the current IDB sequence. Returns events that should be
    * sent to the track destination right away if should split events is true.
@@ -70,6 +86,7 @@ export interface EventsStore<KeyType> {
   addEventToCurrentSequence(
     sessionId: string | number,
     event: string,
+    deviceId?: string,
   ): Promise<SendingSequencesReturn<KeyType> | undefined>;
   /**
    * Returns the sequence id associated with the events batch.
@@ -80,6 +97,12 @@ export interface EventsStore<KeyType> {
    * Permanently removes the events batch for the session/sequence pair.
    */
   cleanUpSessionEventsStore(sessionId: string | number, sequenceId?: KeyType): Promise<void>;
+  /**
+   * Records that the batch exhausted its retries on transient failures. The batch stays
+   * stored for the next page load until this has happened MAX_RETRY_EXHAUSTED_COUNT times,
+   * then it is removed. A store that does not outlive the page removes it right away.
+   */
+  markRetryExhausted(sessionId: string | number, sequenceId?: KeyType): Promise<void>;
 }
 export interface SessionIdentifiers {
   /**

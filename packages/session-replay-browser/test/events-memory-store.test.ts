@@ -43,6 +43,36 @@ describe('InMemoryEventsStore', () => {
     });
   });
 
+  describe('device id', () => {
+    test('is kept on sequences finalized by storeCurrentSequence and by a split', async () => {
+      await store.addEventToCurrentSequence(sessionId, 'first', 'device-a');
+      expect(await store.storeCurrentSequence(sessionId, 'device-a')).toEqual(
+        expect.objectContaining({ events: ['first'], deviceId: 'device-a' }),
+      );
+
+      await store.addEventToCurrentSequence(sessionId, 'second', 'device-b');
+      store.shouldSplitEventsList = jest.fn().mockReturnValue(true);
+      expect(await store.addEventToCurrentSequence(sessionId, 'third', 'device-b')).toEqual(
+        expect.objectContaining({ events: ['second'], deviceId: 'device-b' }),
+      );
+
+      const sequences = (await store.getSequencesToSend())!;
+      expect(sequences.map(({ events, deviceId }) => ({ events, deviceId }))).toStrictEqual([
+        { events: ['first'], deviceId: 'device-a' },
+        { events: ['second'], deviceId: 'device-b' },
+      ]);
+    });
+  });
+
+  describe('markRetryExhausted', () => {
+    test('removes the sequence right away, since nothing re-reads this store on a later page load', async () => {
+      await store.addEventToCurrentSequence(sessionId, 'test');
+      const { sequenceId } = (await store.storeCurrentSequence(sessionId))!;
+      await store.markRetryExhausted(sessionId, sequenceId);
+      expect(await store.getSequencesToSend()).toStrictEqual([]);
+    });
+  });
+
   describe('storeCurrentSequence', () => {
     test('no sequence id produced', async () => {
       expect(await store.storeCurrentSequence(sessionId)).toBeUndefined();

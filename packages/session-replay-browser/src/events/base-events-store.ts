@@ -47,11 +47,16 @@ export abstract class BaseEventsStore<KeyType> implements EventsStore<KeyType> {
   abstract addEventToCurrentSequence(
     sessionId: string | number,
     event: string,
+    deviceId?: string,
   ): Promise<SendingSequencesReturn<KeyType> | undefined>;
   abstract getSequencesToSend(): Promise<SendingSequencesReturn<KeyType>[] | undefined>;
-  abstract storeCurrentSequence(sessionId: number): Promise<SendingSequencesReturn<KeyType> | undefined>;
+  abstract storeCurrentSequence(
+    sessionId: number,
+    deviceId?: string,
+  ): Promise<SendingSequencesReturn<KeyType> | undefined>;
   abstract storeSendingEvents(sessionId: string | number, events: Events): Promise<KeyType | undefined>;
   abstract cleanUpSessionEventsStore(sessionId: number, sequenceId: KeyType): Promise<void>;
+  abstract markRetryExhausted(sessionId: number, sequenceId?: KeyType): Promise<void>;
 
   // `prev` is only reused when `events` still starts with the list it measured; the tail
   // check catches a same-length rewrite of the last element.
