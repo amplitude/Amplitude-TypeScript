@@ -85,9 +85,9 @@ runs:
         git config --global user.email 249154226+amplitude-sdk-dev@users.noreply.github.com
       shell: bash
 
-    - name: Configure AWS Credentials
-      uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
-      if: inputs.configure-aws == 'true' && github.event.inputs.releaseType != 'dry-run'
-      with:
-        role-to-assume: arn:aws:iam::358203115967:role/gha-amplitude-typescript-role
-        aws-region: us-west-2
+    # - name: Configure AWS Credentials
+    #   uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
+    #   if: inputs.configure-aws == 'true' && github.event.inputs.releaseType != 'dry-run'
+    #   with:
+    #     role-to-assume: arn:aws:iam::358203115967:role/gha-amplitude-typescript-role
+    #     aws-region: us-west-2
