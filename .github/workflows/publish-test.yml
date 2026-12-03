@@ -24,7 +24,6 @@ jobs:
     name: Authorize and Verify Packages on NPM
     runs-on: ubuntu-latest
     steps:
-      # TODO: DO NOT MERGE THIS DELETION!!!
       - name: ${{ github.actor }} permission check to do a release
         run: |
           permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq '.permission')
