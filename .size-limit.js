@@ -21,8 +21,10 @@ const limits = [
   },
   {
     // unified SDK bundle
+    // 238kb → 239kb: Session Replay skips recording under an expired Analytics
+    // session (SRC-501), about +0.4kb gzipped.
     path: './packages/unified/lib/scripts/amplitude-min.umd.js.gz',
-    limit: '238kb',
+    limit: '239kb',
     brotli: false,
     ...fileOnly,
   },

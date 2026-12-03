@@ -22,6 +22,7 @@ import {
   SessionReplayVersion,
   SessionReplaySendEventsHandler,
   SessionReplayFetchConfigHandler,
+  AnalyticsSessionExpiry,
 } from './types';
 import { SafeLoggerProvider } from '../logger';
 import { validateUGCFilterRules } from '../helpers';
@@ -65,6 +66,7 @@ export class SessionReplayLocalConfig extends Config implements ISessionReplayLo
   maxSingleEventSizeBytes?: number;
   handleSendEvents?: SessionReplaySendEventsHandler;
   handleFetchConfig?: SessionReplayFetchConfigHandler;
+  analyticsSessionExpiry?: AnalyticsSessionExpiry;
 
   constructor(apiKey: string, options: SessionReplayOptions) {
     const defaultConfig = getDefaultConfig();
@@ -174,6 +176,7 @@ export class SessionReplayLocalConfig extends Config implements ISessionReplayLo
     this.handleFetchConfig =
       options.handleFetchConfig ??
       (httpClient ? ({ url, ...requestOptions }) => httpClient.send(url, requestOptions) : undefined);
+    this.analyticsSessionExpiry = options.analyticsSessionExpiry;
   }
 }
 
