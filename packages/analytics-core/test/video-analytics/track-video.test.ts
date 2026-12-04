@@ -296,16 +296,41 @@ describe('trackHtmlVideo', () => {
     expect(handler.onEnded).toHaveBeenCalledTimes(1);
   });
 
-  test('should not report a src change as ended before a timeupdate', () => {
+  test('should not report a src change as ended before playback or a timeupdate', () => {
     trackHtmlVideo(video, handler);
     video.setAttribute('src', 'https://example.com/first.mp4');
     Object.defineProperty(video, 'currentTime', { configurable: true, value: 4 });
     Object.defineProperty(video, 'duration', { configurable: true, value: 10 });
     video.dispatchEvent(new Event('loadstart'));
+    video.dispatchEvent(new Event('play'));
 
     video.setAttribute('src', 'https://example.com/second.mp4');
+    video.dispatchEvent(new Event('emptied'));
     video.dispatchEvent(new Event('loadstart'));
     expect(handler.onEnded).not.toHaveBeenCalled();
+  });
+
+  test.each(['emptied', 'loadstart'])('should end playback on %s before the first timeupdate', (eventName) => {
+    video.setAttribute('src', 'https://example.com/first.mp4');
+    trackHtmlVideo(video, handler);
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 4 });
+    Object.defineProperty(video, 'duration', { configurable: true, value: 10 });
+    video.dispatchEvent(new Event('playing'));
+
+    video.setAttribute('src', 'https://example.com/second.mp4');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 0 });
+    Object.defineProperty(video, 'duration', { configurable: true, value: Number.NaN });
+    video.dispatchEvent(new Event(eventName));
+
+    expect(handler.onEnded).toHaveBeenCalledTimes(1);
+    expect(handler.onEnded).toHaveBeenCalledWith(
+      { duration: 10, position: 4, percent_completed: 40 },
+      'content_changed',
+    );
+
+    video.dispatchEvent(new Event('timeupdate'));
+    video.dispatchEvent(new Event('loadstart'));
+    expect(handler.onEnded).toHaveBeenCalledTimes(1);
   });
 
   test('should report the first src change after tracking starts mid-playback', () => {
