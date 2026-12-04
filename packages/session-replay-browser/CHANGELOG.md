@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.55.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.1...@amplitude/session-replay-browser@1.55.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** don't record or upload under an expired Analytics session ([#2217](https://github.com/amplitude/Amplitude-TypeScript/issues/2217)) ([7c42672](https://github.com/amplitude/Amplitude-TypeScript/commit/7c42672b1f016dd8be9792418dc27479576dcd62))
+* **session-replay-browser:** keep batches whose retries ran out on transient failures ([#2216](https://github.com/amplitude/Amplitude-TypeScript/issues/2216)) ([470a590](https://github.com/amplitude/Amplitude-TypeScript/commit/470a5904ad90ae871e5f80ff46ac6a3e536ee7b2))
+
+
+
+
+
 ## [1.55.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.0...@amplitude/session-replay-browser@1.55.1) (2026-12-02)
 
 
