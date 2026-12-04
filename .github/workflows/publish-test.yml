@@ -15,20 +15,20 @@ on:
         type: string
         description: "@amplitude/plugin-stub-browser version to publish"
         required: true
-    workflow_dispatch:
-      inputs:
-      releaseType:
-        type: string
-        description: Either release, pre-release or dry-run
-        required: true
-      branch:
-        type: string
-        description: Amplitude-TypeScript source branch to check or publish
-        default: main
-      singlePackageVersion:
-        type: string
-        description: "@amplitude/plugin-stub-browser version to publish"
-        required: true
+  workflow_dispatch:
+    inputs:
+    releaseType:
+      type: string
+      description: Either release, pre-release or dry-run
+      required: true
+    branch:
+      type: string
+      description: Amplitude-TypeScript source branch to check or publish
+      default: main
+    singlePackageVersion:
+      type: string
+      description: "@amplitude/plugin-stub-browser version to publish"
+      required: true
 
 jobs:
   authorize:
