@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.39.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-browser@1.39.1...@amplitude/plugin-session-replay-browser@1.39.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **session-replay-browser:** don't record or upload under an expired Analytics session ([#2217](https://github.com/amplitude/Amplitude-TypeScript/issues/2217)) ([7c42672](https://github.com/amplitude/Amplitude-TypeScript/commit/7c42672b1f016dd8be9792418dc27479576dcd62))
+
+
+
+
+
 ## [1.39.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-browser@1.39.0...@amplitude/plugin-session-replay-browser@1.39.1) (2026-12-02)
 
 **Note:** Version bump only for package @amplitude/plugin-session-replay-browser
