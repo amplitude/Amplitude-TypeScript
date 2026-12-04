@@ -405,6 +405,13 @@ export const resolveClickCellConfig = (options: ElementInteractionsOptions['clic
   };
 };
 
+/** The click cell event properties. They are sent together or not at all. */
+export type ClickCellProperties = {
+  [AMPLITUDE_EVENT_PROP_ELEMENT_CLICK_CELL]: string;
+  [AMPLITUDE_EVENT_PROP_ELEMENT_CLICK_CELL_MIN_SIZE]: number;
+  [AMPLITUDE_EVENT_PROP_ELEMENT_CLICK_CELL_MAX_PER_AXIS]: number;
+};
+
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 /**
@@ -430,7 +437,7 @@ export const getClickCellProperties = (
   event: Event | MouseEvent | null | undefined,
   element: Element | null | undefined,
   config: ClickCellConfig | null,
-): Record<string, string | number> => {
+): ClickCellProperties | Record<string, never> => {
   if (!config || !isPointerClick(event) || typeof element?.getBoundingClientRect !== 'function') {
     return {};
   }
@@ -492,7 +499,7 @@ export type ElementBasedTimestampedEvent<T> = BaseTimestampedEvent<T> & {
    * captured. Kept apart from `targetElementProperties` because action clicks
    * are tracked later, after the element may have moved or resized.
    */
-  clickCellProperties?: Record<string, string | number>;
+  clickCellProperties?: ClickCellProperties | Record<string, never>;
 };
 
 export type evaluateTriggersFn = (
