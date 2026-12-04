@@ -156,7 +156,7 @@ jobs:
             echo "No version changes to commit"
             exit 0
           fi
-          git commit -m "Update package version @amplitude/plugin-stub-browser $PACKAGE_VERSION"
+          git commit -m "chore(plugin-stub-browser): update package version to $PACKAGE_VERSION"
           remote_url="https://x-access-token:${GH_TOKEN}@github.com/amplitude/Amplitude-TypeScript.git"
           # Rebase onto the latest branch tip in case it moved since the source SHA was verified.
           git fetch "$remote_url" "$TARGET_BRANCH"
