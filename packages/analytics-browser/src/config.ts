@@ -11,6 +11,7 @@ import {
   Plan,
   IdentityStorageType,
   TransportTypeOrOptions,
+  HttpClient,
   MemoryStorage,
   UUID,
   CookieStorage,
@@ -43,6 +44,32 @@ import { DEFAULT_IDENTITY_STORAGE, DEFAULT_SERVER_ZONE } from './constants';
 import { VERSION } from './version';
 import { getDomain, KNOWN_2LDS } from './attribution/helpers';
 import { AmplitudeBrowserLite } from './browser-client-lite';
+
+/**
+ * Delayed (heartbeat) events go to the dedicated delayed events endpoint, which is where the
+ * `/delayed` route is served. A customer-provided `serverUrl` still wins so all traffic stays
+ * on their domain; `useBatch` is not consulted because the Batch API has no `/delayed` route.
+ */
+export const getDelayedEventsServerUrl = (
+  serverUrl: string | undefined,
+  delayedEventsServerUrl: string | undefined,
+  serverZone: ServerZoneType = DEFAULT_SERVER_ZONE,
+) => {
+  if (delayedEventsServerUrl) {
+    return delayedEventsServerUrl;
+  }
+  if (serverUrl) {
+    // serverUrl already includes /2/httpapi
+    return `${serverUrl}/delayed`;
+  }
+  switch (serverZone) {
+    case 'EU':
+      return 'https://delayed-events.prod.eu-central-1.amplitude.com/2/httpapi/delayed';
+    case 'US':
+    default:
+      return 'https://delayed-events.prod.us-west-2.amplitude.com/2/httpapi/delayed';
+  }
+};
 
 export class BrowserConfig extends Config implements IBrowserConfig {
   public readonly version = VERSION;
@@ -111,8 +138,10 @@ export class BrowserConfig extends Config implements IBrowserConfig {
     public topLevelDomain?: string,
     public enableRequestBodyCompression: boolean = false,
     public customEnrichment?: boolean | CustomEnrichmentOptions,
+    public delayedEventsServerUrl?: string,
+    public httpClient?: HttpClient,
   ) {
-    super({ apiKey, instanceName, storageProvider, transportProvider: createTransport(transport) });
+    super({ apiKey, instanceName, storageProvider, transportProvider: createTransport(transport, httpClient) });
     this._cookieStorage = cookieStorage;
     this.deviceId = deviceId;
     this.lastEventId = lastEventId;
@@ -140,6 +169,7 @@ export class BrowserConfig extends Config implements IBrowserConfig {
     this.fetchRemoteConfig = _fetchRemoteConfig;
 
     this.topLevelDomain = topLevelDomain || getDomain();
+    this.delayedEventsServerUrl = getDelayedEventsServerUrl(serverUrl, delayedEventsServerUrl, serverZone);
   }
 
   get cookieStorage() {
@@ -420,6 +450,8 @@ export const useBrowserConfig = async (
     defaultCookieDomain,
     options.enableRequestBodyCompression,
     options.customEnrichment,
+    options.delayedEventsServerUrl,
+    options.httpClient,
   );
 
   if (!(await browserConfig.storageProvider.isEnabled())) {
@@ -473,22 +505,22 @@ export const shouldFetchRemoteConfig = (options: BrowserOptions = {}): boolean =
   }
 };
 
-export const createTransport = (transport?: TransportTypeOrOptions) => {
+export const createTransport = (transport?: TransportTypeOrOptions, httpClient?: HttpClient) => {
   const type = typeof transport === 'object' ? transport.type : transport;
   const headers = typeof transport === 'object' ? transport.headers : undefined;
   const enableKeepalive = typeof transport === 'object' ? transport.enableKeepalive : undefined;
   const referrerPolicy = typeof transport === 'object' ? transport.referrerPolicy : undefined;
 
-  if (type === 'xhr') {
+  if (!httpClient && type === 'xhr') {
     return new XHRTransport(headers);
   }
-  if (type === 'beacon') {
+  if (!httpClient && type === 'beacon') {
     // SendBeacon does not support custom headers
     return new SendBeaconTransport();
   }
   // Keep a browser-local fetch transport for gzip support.
   // TODO: Merge back to core FetchTransport after React Native supports gzip.
-  return new FetchTransport(headers, enableKeepalive, referrerPolicy);
+  return new FetchTransport(headers, enableKeepalive, referrerPolicy, httpClient);
 };
 
 export const getTopLevelDomain = async (url?: string, diagnosticsClient?: IDiagnosticsClient) => {

@@ -1,4 +1,5 @@
 import { DBSchema, IDBPDatabase, openDB } from 'idb';
+import { MAX_RETRY_EXHAUSTED_COUNT } from '../constants';
 import { STORAGE_FAILURE } from '../messages';
 import { EventType, Events, SendingSequencesReturn } from '../typings/session-replay';
 import { BaseEventsStore, InstanceArgs as BaseInstanceArgs } from './base-events-store';
@@ -105,7 +106,7 @@ export interface SessionReplayDB extends DBSchema {
   };
   sequencesToSend: {
     key: number;
-    value: Omit<SendingSequencesReturn<number>, 'sequenceId'> & { tabId?: string };
+    value: Omit<SendingSequencesReturn<number>, 'sequenceId'> & { tabId?: string; retryExhaustedCount?: number };
     indexes: { sessionId: string | number };
   };
 }
@@ -284,7 +285,7 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
       });
       let cursor = await tx.store.openCursor();
       while (cursor) {
-        const { sessionId, events } = cursor.value;
+        const { sessionId, events, deviceId } = cursor.value;
         // Skip empty persisted records. These can come from older SDK builds that
         // wrote zero-event sequences via addEventToCurrentSequence's split path
         // (when a single oversized event triggered a split with empty buffer);
@@ -306,6 +307,7 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
             events,
             sequenceId: cursor.key,
             sessionId,
+            ...(deviceId ? { deviceId } : {}),
           });
         }
         cursor = await cursor.continue();
@@ -324,7 +326,7 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
     return undefined;
   };
 
-  storeCurrentSequence = async (sessionId: number) => {
+  storeCurrentSequence = async (sessionId: number, deviceId?: string) => {
     let errorLogged = false;
     let timedOut = false;
     try {
@@ -373,6 +375,7 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
         sessionId,
         events: currentSequenceData.events,
         tabId: this.tabId,
+        ...(deviceId ? { deviceId } : {}),
       });
 
       await tx.objectStore(currentSequenceKey).put({
@@ -384,11 +387,11 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
 
       this.recordSuccess();
       cancelTimeout();
-      const { tabId: _tabId, ...rest } = currentSequenceData;
       return {
-        ...rest,
+        events: currentSequenceData.events,
         sessionId,
         sequenceId,
+        ...(deviceId ? { deviceId } : {}),
       };
     } catch (e) {
       this.forgetSequenceContentBytes(sessionId);
@@ -401,7 +404,7 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
     return undefined;
   };
 
-  addEventToCurrentSequence = async (sessionId: number, event: string) => {
+  addEventToCurrentSequence = async (sessionId: number, event: string, deviceId?: string) => {
     let errorLogged = false;
     let timedOut = false;
     try {
@@ -505,6 +508,7 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
         sessionId,
         events: eventsToSend,
         tabId: this.tabId,
+        ...(deviceId ? { deviceId } : {}),
       });
 
       this.recordSuccess();
@@ -513,6 +517,7 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
         events: eventsToSend,
         sessionId,
         sequenceId,
+        ...(deviceId ? { deviceId } : {}),
       };
     } catch (e) {
       this.forgetSequenceContentBytes(sessionId);
@@ -539,6 +544,43 @@ export class SessionReplayEventsIDBStore extends BaseEventsStore<number> {
       this.recordFailure();
     }
     return undefined;
+  };
+
+  markRetryExhausted = async (_sessionId: number, sequenceId?: number) => {
+    if (!sequenceId) {
+      return;
+    }
+    let errorLogged = false;
+    try {
+      const tx = this.db.transaction(sequencesToSendKey, 'readwrite');
+      // Handle tx.done right away: if get/put/delete rejects, control jumps to the catch below and
+      // tx.done is never awaited, so its rejection would otherwise go unhandled. errorLogged keeps
+      // the same failure from being logged and counted twice.
+      tx.done.catch((e: unknown) => {
+        if (!errorLogged) {
+          logIdbError(this.loggerProvider, `${STORAGE_FAILURE}: ${e as string}`, e);
+          this.recordFailure();
+        }
+      });
+      const record = await tx.store.get(sequenceId);
+      if (record) {
+        const retryExhaustedCount = (record.retryExhaustedCount ?? 0) + 1;
+        if (retryExhaustedCount >= MAX_RETRY_EXHAUSTED_COUNT) {
+          await tx.store.delete(sequenceId);
+          this.loggerProvider.warn(
+            `Dropping session replay event batch after its retries ran out ${retryExhaustedCount} times (session id ${record.sessionId})`,
+          );
+        } else {
+          // In-line key: the record read back carries its sequenceId, so put() updates it in place.
+          await tx.store.put({ ...record, retryExhaustedCount });
+        }
+      }
+      this.recordSuccess();
+    } catch (e) {
+      errorLogged = true;
+      logIdbError(this.loggerProvider, `${STORAGE_FAILURE}: ${e as string}`, e);
+      this.recordFailure();
+    }
   };
 
   cleanUpSessionEventsStore = async (_sessionId: number, sequenceId?: number) => {

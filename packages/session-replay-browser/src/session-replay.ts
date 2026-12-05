@@ -53,6 +53,7 @@ import {
   getReplayStartTime,
   pruneStaleReplayStartTimes,
   removeReplayStartTime,
+  setReplayStartTime,
 } from './replay-start-time-store';
 import { evaluateTargetingAndStore } from './targeting/targeting-manager';
 import {
@@ -125,6 +126,13 @@ export class SessionReplay implements AmplitudeSessionReplay {
   private recordFunction: RecordFunction | null = null;
   private semanticAdapter?: ReplaySemanticAdapter;
   private recordEventsInFlight = false;
+  /**
+   * The restored session id that `initialize()` found expired. Every path into
+   * `_recordEvents()` (focus, visibility, targeting, `start()`) skips recording while
+   * it is still the current session and still expired. A new session id from
+   * `setSessionId()` ends the wait, independent of when Analytics updates lastEventTime.
+   */
+  private expiredSessionIdOnLoad?: string | number;
   /**
    * When false, capture is paused by a customer `stop()` (or `shutdown()`) call.
    * Focus/targeting/session-change paths still invoke `recordEvents()`, but
@@ -256,16 +264,73 @@ export class SessionReplay implements AmplitudeSessionReplay {
    * performance.now(), etc.) are one-line edits.
    */
   private isBelowMinSessionDuration(): boolean {
-    const minSessionDurationMs = this.config?.minSessionDurationMs;
-    if (minSessionDurationMs === undefined) {
+    const config = this.config;
+    if (!config || config.minSessionDurationMs === undefined) {
       return false;
+    }
+    // Still waiting on the expired session from page load: hold anything left over under it
+    // (e.g. a snapshot taken before initialize() stopped the recorder). It is dropped when
+    // Analytics starts a new session, or measured again once an event resumes recording.
+    if (this.expiredSessionIdOnLoad !== undefined && this.identifiers?.sessionId === this.expiredSessionIdOnLoad) {
+      return true;
     }
     // No start time means this session hasn't started recording yet, so it has no replay
     // duration to speak of.
     if (this.sessionStartTime === undefined) {
       return true;
     }
-    return Date.now() - this.sessionStartTime < minSessionDurationMs;
+    const startTime = this.restartMinDurationClockIfSessionExpired(config, this.sessionStartTime);
+    return Date.now() - startTime < config.minSessionDurationMs;
+  }
+
+  /**
+   * Time at which the current Analytics session expired, or undefined if it hasn't expired
+   * or expiry can't be checked (standalone SDK, or no Analytics event yet in this session).
+   */
+  private getAnalyticsSessionExpiredAt(config: SessionReplayJoinedConfig): number | undefined {
+    const expiry = config.analyticsSessionExpiry;
+    if (!expiry) return undefined;
+    const lastEventTime = expiry.getLastEventTime();
+    if (lastEventTime === undefined) return undefined;
+    const expiredAt = lastEventTime + expiry.sessionTimeout;
+    return Date.now() > expiredAt ? expiredAt : undefined;
+  }
+
+  /**
+   * The Analytics SDK only starts a new session when its next event fires, so after a long
+   * break SR can keep recording under the expired session for a while. That session's clock
+   * started long ago and would pass the gate at once, uploading a near-empty replay. Restart
+   * the clock once per expiry, so what's recorded after it has to reach the threshold again.
+   * Recording continues: if no Analytics event comes, the session passes again and the
+   * content is kept. Returns the start time to measure from.
+   */
+  private isWaitingForNewSession(config: SessionReplayJoinedConfig, sessionId: string | number): boolean {
+    if (this.expiredSessionIdOnLoad === undefined) return false;
+    if (sessionId !== this.expiredSessionIdOnLoad) {
+      this.expiredSessionIdOnLoad = undefined;
+      return false;
+    }
+    if (this.getAnalyticsSessionExpiredAt(config) !== undefined) return true;
+    // Analytics extended the expired session (extendSession). Its stored start time is
+    // from before the expiry, so start the min duration clock now.
+    this.expiredSessionIdOnLoad = undefined;
+    const now = Date.now();
+    this.sessionStartTime = now;
+    setReplayStartTime(config.apiKey, sessionId, now, this.loggerProvider);
+    return false;
+  }
+
+  private restartMinDurationClockIfSessionExpired(config: SessionReplayJoinedConfig, startTime: number): number {
+    const expiredAt = this.getAnalyticsSessionExpiredAt(config);
+    if (expiredAt === undefined || startTime > expiredAt) return startTime;
+    const now = Date.now();
+    this.sessionStartTime = now;
+    const sessionId = this.identifiers?.sessionId;
+    if (sessionId !== undefined) {
+      setReplayStartTime(config.apiKey, sessionId, now, this.loggerProvider);
+    }
+    this.loggerProvider.log(`Session ${String(sessionId)} expired, restarting the minimum duration clock.`);
+    return now;
   }
 
   /**
@@ -808,6 +873,11 @@ export class SessionReplay implements AmplitudeSessionReplay {
         this.loggerProvider.log('Targeting config has not been set yet, cannot evaluate targeting.');
       } else {
         this.loggerProvider.log('No targeting config set, skipping initialization/recording for event.');
+        // Waiting on an expired session from page load: an event under the same id means
+        // Analytics extended it. recordEvents() resumes (with a fresh clock) or keeps waiting.
+        if (this.expiredSessionIdOnLoad !== undefined) {
+          await this.recordEvents();
+        }
         return;
       }
     }
@@ -949,6 +1019,27 @@ export class SessionReplay implements AmplitudeSessionReplay {
       return Promise.resolve();
     }
     this.eventsManager && shouldSendStoredEvents && void this.eventsManager.sendStoredEvents({ deviceId });
+
+    // On page load the Analytics SDK restores the previous session id even when it has
+    // expired, and only starts a new one when its first event fires. Don't record under the
+    // expired id; recording starts when setSessionId() brings the new session.
+    // Only when a min duration is set: that is the case where the stale id leads to a
+    // 0s replay. Without it, keep the old behavior so no content before the first event is lost.
+    if (
+      this.config &&
+      (this.config.minSessionDurationMs ?? 0) > 0 &&
+      this.getAnalyticsSessionExpiredAt(this.config) !== undefined
+    ) {
+      this.expiredSessionIdOnLoad = this.identifiers.sessionId;
+      // Focus/visibility can call recordEvents() before this point. Cancel a start that
+      // is still in flight, and stop a recorder that already started.
+      this.recordingGeneration++;
+      if (this.recordCancelCallback) this.stopRecordingEvents();
+      this.loggerProvider.log(
+        `Session ${this.identifiers.sessionId} has expired, waiting for a new session before recording.`,
+      );
+      return Promise.resolve();
+    }
 
     return this.recordEvents();
   }
@@ -1128,7 +1219,14 @@ export class SessionReplay implements AmplitudeSessionReplay {
     const shouldRecord = this.getShouldRecord();
     const sessionId = this.identifiers?.sessionId;
     if (!shouldRecord || !sessionId || !config) {
-      if (this.semanticAdapter && this.recordCancelCallback) this.stopRecordingEvents();
+      // Stop any recorder left running from a previous session. Its emit
+      // callback holds the previous session id, so it would otherwise keep
+      // uploading events under that id.
+      if (this.recordCancelCallback) this.stopRecordingEvents();
+      return;
+    }
+    if (this.isWaitingForNewSession(config, sessionId)) {
+      this.loggerProvider.log(`Session ${sessionId} has expired, waiting for a new session before recording.`);
       return;
     }
     this.markRecordingStarted(sessionId, config.apiKey);

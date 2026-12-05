@@ -13,9 +13,12 @@ import {
   AttributionOptions,
   ServerZoneType,
   ILogger,
+  RemoteConfigFetchRequest,
 } from '@amplitude/analytics-core';
 import {
   getPageViewTrackingConfig,
+  getEngagedTimeTrackingConfig,
+  isEngagedTimeTrackingEnabled,
   getElementInteractionsConfig,
   getNetworkTrackingConfig,
   isAttributionTrackingEnabled,
@@ -36,6 +39,7 @@ import {
 import { getRuntimeEnvironment } from './utils/environment';
 import { BROWSER_PLATFORM } from './plugins/context';
 import { pageViewTrackingPlugin } from '@amplitude/plugin-page-view-tracking-browser';
+import { engagedTimeTrackingPlugin } from '@amplitude/plugin-engaged-time-tracking-browser';
 import { formInteractionTracking } from './plugins/form-interaction-tracking';
 import { fileDownloadTracking } from './plugins/file-download-tracking';
 import { updateBrowserConfigWithRemoteConfig } from './config/joined-config';
@@ -87,6 +91,14 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
         if (isFormInteractionTrackingEnabled(this.config.defaultTracking)) {
           this.config.loggerProvider.debug('Adding form interaction plugin');
           await this.add(formInteractionTracking()).promise;
+        }
+
+        // Attribution: run page-view tracking first to convert $identify into a page view,
+        // since URL enrichment skips $identify events. Keep custom callbacks in their existing order.
+        const enrichBeforePageTracking = getPageViewTrackingConfig(this.config).trackOn === undefined;
+        if (enrichBeforePageTracking && isPageUrlEnrichmentEnabled(this.config.autocapture)) {
+          this.config.loggerProvider.debug('Adding referrer page url plugin');
+          await this.add(pageUrlEnrichmentPlugin()).promise;
         }
 
         // Add page view plugin
@@ -141,7 +153,7 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
           await this.add(performancePlugin(getPerformanceTrackingConfig(this.config))).promise;
         }
 
-        if (isPageUrlEnrichmentEnabled(this.config.autocapture)) {
+        if (!enrichBeforePageTracking && isPageUrlEnrichmentEnabled(this.config.autocapture)) {
           this.config.loggerProvider.debug('Adding referrer page url plugin');
           await this.add(pageUrlEnrichmentPlugin()).promise;
         }
@@ -150,6 +162,10 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
           this.config.loggerProvider.warn(
             'The custom enrichment plugin has been removed from the Amplitude Browser SDK. The "customEnrichment" option will take no effect.',
           );
+        }
+
+        if (isEngagedTimeTrackingEnabled(this.config.autocapture)) {
+          await this.add(engagedTimeTrackingPlugin(getEngagedTimeTrackingConfig(this.config))).promise;
         }
       },
 
@@ -201,10 +217,14 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
         enableDiagnostics: boolean,
         diagnosticsSampleRate: number,
       ): Promise<DiagnosticsClient> => {
-        const diagnosticsClient = new DiagnosticsClient(options.apiKey, loggerProvider, serverZone, {
-          enabled: enableDiagnostics,
-          sampleRate: diagnosticsSampleRate,
-        });
+        const diagnosticsClient = new DiagnosticsClient(
+          options.apiKey,
+          loggerProvider,
+          serverZone,
+          { enabled: enableDiagnostics, sampleRate: diagnosticsSampleRate },
+          undefined,
+          options.httpClient,
+        );
         this.diagnosticsClient = diagnosticsClient;
         diagnosticsClient.setTag('library', `${LIBPREFIX}/${VERSION}`);
         diagnosticsClient.setTag('platform', BROWSER_PLATFORM);
@@ -220,11 +240,17 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
         loggerProvider: ILogger,
         serverZone: ServerZoneType,
       ): Promise<IRemoteConfigClient> => {
+        const httpClient = options.httpClient;
         const remoteConfigClient = new RemoteConfigClient(
           options.apiKey,
           loggerProvider,
           serverZone,
           /* istanbul ignore next */ options.remoteConfig?.serverUrl,
+          httpClient
+            ? ({ url, ...options }: RemoteConfigFetchRequest) => {
+                return httpClient.send(url, options);
+              }
+            : undefined,
         );
 
         // Fetch diagnostics config first to get sample rate

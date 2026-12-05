@@ -9,7 +9,7 @@ import {
   SEND_TIMEOUT_MS,
   WAF_PAYLOAD_TOO_LARGE_PATTERN,
 } from '../constants';
-import { MAX_RETRIES_EXCEEDED_MESSAGE, UNEXPECTED_ERROR_MESSAGE, UNEXPECTED_NETWORK_ERROR_MESSAGE } from '../messages';
+import { UNEXPECTED_ERROR_MESSAGE, UNEXPECTED_NETWORK_ERROR_MESSAGE } from '../messages';
 import { gzipJson } from '../utils/gzip';
 import { utf8ByteLength, utf8ByteLengthOf } from '../utils/utf8-byte-length';
 import { getServerUrl } from '../utils/server-url';
@@ -290,9 +290,14 @@ async function sendWithRetry(
       attempt++;
       continue;
     }
-    const msg = attempt >= context.flushMaxRetries ? MAX_RETRIES_EXCEEDED_MESSAGE : result.message;
-    postMessage({ type: 'warn', id, message: msg });
-    postMessage({ type: 'complete', id });
+    // A transient failure (timeout, 5xx, 408, 429, 499) that ran out of attempts is reported as
+    // retryExhausted so the main thread keeps the stored record for the next page load instead
+    // of deleting it as if it had been delivered. Non-retryable failures still complete.
+    const retryExhausted = useRetry && result.shouldRetry;
+    if (!retryExhausted) {
+      postMessage({ type: 'warn', id, message: result.message });
+    }
+    postMessage({ type: 'complete', id, ...(retryExhausted ? { retryExhausted: true } : {}) });
     return;
   }
 }

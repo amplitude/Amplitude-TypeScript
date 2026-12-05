@@ -1,10 +1,11 @@
 import { UserSession } from '../user-session';
 import { IdentityStorageType, Storage } from '../storage';
-import { Transport, TransportTypeOrOptions } from '../transport';
+import { HttpClient, Transport, TransportTypeOrOptions } from '../transport';
 import { IConfig } from './core-config';
 import { ElementInteractionsOptions } from '../element-interactions';
 import { FormInteractionsOptions } from '../form-interactions';
 import { PageTrackingOptions } from '../page-view-tracking';
+import { EngagedTimeOptions } from '../engaged-time-tracking';
 import { NetworkTrackingOptions } from '../network-tracking';
 import { FrustrationInteractionsOptions } from '../frustration-interactions';
 import { PerformanceTrackingOptions } from '../performance-tracking';
@@ -16,6 +17,14 @@ import { CustomEnrichmentOptions } from '../custom-enrichment';
 export interface BrowserConfig extends ExternalBrowserConfig, InternalBrowserConfig {}
 
 export interface ExternalBrowserConfig extends IConfig {
+  /**
+   * Custom HTTP client for event uploads, remote config, and diagnostics.
+   * When provided, event uploads use FetchTransport regardless of transport.type,
+   * preserving any supplied transport headers, enableKeepalive, and referrerPolicy.
+   * FetchTransport prepares the request and delegates sending to this client.
+   * Shared with Session Replay unless Replay provides its own override.
+   */
+  httpClient?: HttpClient;
   /**
    * An app version for events tracked. This can be the version of your application.
    * @defaultValue `undefined`
@@ -159,6 +168,16 @@ export interface DefaultTrackingOptions {
 }
 
 export interface AutocaptureOptions {
+  /**
+   * Attach cumulative engaged time to matching page-view events using delayed ingestion.
+   * True uses `[Amplitude] Page Viewed`; an options object can specify a custom pageViewEventType.
+   * Independent of pageViews: lifecycle renewals use secondaryPageViewEventType, defaulting to the primary name.
+   * After inactivity, renewed activity creates a fresh page view with new IDs, including for custom event names.
+   * Engaged events omit user_properties; use a separate identify call for user-property updates.
+   * @defaultValue `false`
+   * @experimental This feature is experimental and may not be stable.
+   */
+  engagedTimeTracking?: boolean | EngagedTimeOptions;
   /**
    * Enables/disables marketing attribution tracking or config with detailed attribution options.
    * @defaultValue `true`

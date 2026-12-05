@@ -108,6 +108,17 @@ describe('SessionReplayPlugin', () => {
   });
 
   describe('setup', () => {
+    test.each([false, true])('shares the Analytics HTTP client unless Replay overrides it: %s', async (override) => {
+      const httpClient = { send: jest.fn() };
+      const replayClient = override ? { send: jest.fn() } : undefined;
+      const plugin = new SessionReplayPlugin({ httpClient: replayClient });
+      await plugin.setup({ ...mockConfig, httpClient }, mockAmplitude);
+      expect(init).toHaveBeenCalledWith(
+        'static_key',
+        expect.objectContaining({ httpClient: replayClient ?? httpClient }),
+      );
+    });
+
     test('should setup plugin', async () => {
       const customDeviceId = randomUUID();
       const sessionReplay = new SessionReplayPlugin({
@@ -120,6 +131,28 @@ describe('SessionReplayPlugin', () => {
       expect(sessionReplay.config?.flushIntervalMillis).toBe(0);
 
       expect(init).toHaveBeenCalledWith('static_key', expect.objectContaining({ deviceId: customDeviceId }));
+    });
+
+    test('passes the Analytics session timeout and live last event time to Session Replay', async () => {
+      const plugin = new SessionReplayPlugin();
+      const config = { ...mockConfig, lastEventTime: 1000 } as BrowserConfig;
+      await plugin.setup(config, mockAmplitude);
+      const expiry = init.mock.calls[0][1].analyticsSessionExpiry;
+      expect(expiry?.sessionTimeout).toBe(30 * 60 * 1000);
+      expect(expiry?.getLastEventTime()).toBe(1000);
+
+      // Reads the current value, not the one at setup.
+      config.lastEventTime = 2000;
+      expect(expiry?.getLastEventTime()).toBe(2000);
+
+      await plugin.teardown();
+      expect(expiry?.getLastEventTime()).toBeUndefined();
+    });
+
+    test('does not pass session expiry when using custom session id', async () => {
+      const plugin = new SessionReplayPlugin({ customSessionId: () => 'custom' });
+      await plugin.setup(mockConfig, mockAmplitude);
+      expect(init).toHaveBeenCalledWith('static_key', expect.objectContaining({ analyticsSessionExpiry: undefined }));
     });
 
     test('forwards the local semantic createCapture callback without invoking it', async () => {

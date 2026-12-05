@@ -1,0 +1,182 @@
+name: Publish Test Package
+
+on:
+  workflow_call:
+    inputs:
+      releaseType:
+        type: string
+        description: Either release, pre-release or dry-run
+        required: true
+      branch:
+        type: string
+        description: Amplitude-TypeScript source branch to check or publish
+        default: main
+      singlePackageVersion:
+        type: string
+        description: "@amplitude/plugin-stub-browser version to publish"
+        required: true
+  workflow_dispatch:
+    inputs:
+      releaseType:
+        type: string
+        description: Either release, pre-release or dry-run
+        required: true
+      branch:
+        type: string
+        description: Amplitude-TypeScript source branch to check or publish
+        default: main
+      singlePackageVersion:
+        type: string
+        description: "@amplitude/plugin-stub-browser version to publish"
+        required: true
+
+jobs:
+  authorize:
+    name: Authorize and Verify Packages on NPM
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sourceSha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Validate release type
+        env:
+          RELEASE_TYPE: ${{ inputs.releaseType }}
+        run: |
+          case "$RELEASE_TYPE" in
+            release|dry-run) ;;
+            *) echo "::error::releaseType must be release or dry-run"; exit 1 ;;
+          esac
+
+      - name: ${{ github.actor }} permission check to do a release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq '.permission')
+          case "$permission" in
+            write|admin) echo "Release permission check passed: $permission" ;;
+            *) echo "Release requires write access; $GITHUB_ACTOR has $permission access"; exit 1 ;;
+          esac
+
+      - name: Check out Amplitude-TypeScript
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: amplitude/Amplitude-TypeScript
+          ref: ${{ inputs.branch }}
+          persist-credentials: false
+
+      - name: Record source commit
+        id: source
+        run: |
+          sha=$(git rev-parse HEAD)
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+
+      # The package check reads packages/*/package.json and calls pnpm view.
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          install: 'false'
+
+      - name: Verify packages exist on npm
+        run: pnpm deploy:publish:check-packages
+
+  deploy:
+    name: Publish SDK packages
+    runs-on: ubuntu-latest
+    needs: [authorize]
+    if: ${{ inputs.releaseType == 'release' }}
+    environment: npm-release
+    permissions:
+      id-token: write
+      contents: write
+    strategy:
+      matrix:
+        node-version: [24.x]
+
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
+          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
+          owner: amplitude
+          repositories: Amplitude-TypeScript
+
+      - name: Check out the verified Amplitude-TypeScript commit
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: amplitude/Amplitude-TypeScript
+          ref: ${{ needs.authorize.outputs.sourceSha }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      # Set the version before building so the bundle reports the same version.
+      - name: Set package version
+        working-directory: packages/plugin-stub-browser
+        env:
+          PACKAGE_VERSION: ${{ inputs.singlePackageVersion }}
+        run: |
+          if ! [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version: '$PACKAGE_VERSION' (expected semver, e.g. 0.0.2 or 0.0.2-alpha.1)"
+            exit 1
+          fi
+          npm pkg set version="$PACKAGE_VERSION"
+          echo "export const VERSION = '$PACKAGE_VERSION';" > src/version.ts
+          echo "Set @amplitude/plugin-stub-browser to $PACKAGE_VERSION"
+
+      - name: Build
+        uses: ./.github/actions/build-and-test
+        with:
+          node-version: ${{ matrix.node-version }}
+          package-scope: '@amplitude/plugin-stub-browser'
+          run-tests: 'false'
+          run-lint: 'false'
+          configure-git: 'false'
+
+      - name: Publish SDK packages to NPM
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
+        run: pnpm -r --filter "@amplitude/plugin-stub-browser" publish --no-git-checks
+
+      # The checkout is pinned to a SHA (detached HEAD) with persist-credentials: false,
+      # so push explicitly to the source branch using the GitHub App token.
+      - name: Push commit to Amplitude-TypeScript
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PACKAGE_VERSION: ${{ inputs.singlePackageVersion }}
+          TARGET_BRANCH: ${{ inputs.branch }}
+        run: |
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "github-actions@github.com"
+          git add packages/plugin-stub-browser/package.json packages/plugin-stub-browser/src/version.ts
+          if git diff --cached --quiet; then
+            echo "No version changes to commit"
+            exit 0
+          fi
+          git commit -m "chore(plugin-stub-browser): update package version to $PACKAGE_VERSION"
+          remote_url="https://x-access-token:${GH_TOKEN}@github.com/amplitude/Amplitude-TypeScript.git"
+          # Rebase onto the latest branch tip in case it moved since the source SHA was verified.
+          git fetch "$remote_url" "$TARGET_BRANCH"
+          git rebase FETCH_HEAD
+          git push "$remote_url" "HEAD:refs/heads/$TARGET_BRANCH"
+
+      # Kept last on purpose: S3 authorization is expected to fail here, and this
+      # must not block the npm publish or the version commit above.
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
+        with:
+          role-to-assume: arn:aws:iam::358203115967:role/gha-amplitude-typescript-role
+          aws-region: us-west-2
+
+      - name: Check S3 authorization
+        env:
+          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
+        run: |
+          echo "Assumed identity:"
+          aws sts get-caller-identity
+          echo "Checking access to the S3 bucket..."
+          aws s3api head-bucket --bucket "$S3_BUCKET_NAME"
+          echo "S3 authorization check passed"
