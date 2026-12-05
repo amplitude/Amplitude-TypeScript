@@ -496,6 +496,115 @@ describe('autoTrackingPlugin', () => {
       expect(track).toHaveBeenCalledTimes(1);
     });
 
+    describe('click cell', () => {
+      const CLICK_CELL_PROPERTIES = [
+        '[Amplitude] Element Click Cell',
+        '[Amplitude] Element Click Cell Min Size',
+        '[Amplitude] Element Click Cell Max Per Axis',
+      ];
+
+      const mockLinkRect = (rect: { left: number; top: number; width: number; height: number }) => {
+        const link = document.getElementById('my-link-id') as HTMLElement;
+        link.getBoundingClientRect = () => rect as DOMRect;
+        return link;
+      };
+
+      // 300x200 at the default 64px minimum is a 4x3 grid; (250, 300) is in column 2 of row 1
+      const clickLink = () => {
+        const link = mockLinkRect({ left: 100, top: 200, width: 300, height: 200 });
+        link.dispatchEvent(new MouseEvent('click', { detail: 1, clientX: 275, clientY: 300 }));
+        jest.advanceTimersByTime(TESTING_DEBOUNCE_TIME + 3);
+      };
+
+      const trackedProperties = () => {
+        expect(track).toHaveBeenCalledTimes(1);
+        const [eventType, properties] = track.mock.calls[0] as [string, Record<string, unknown>];
+        expect(eventType).toBe('[Amplitude] Element Clicked');
+        expect(properties['[Amplitude] Element ID']).toBe('my-link-id');
+        return properties;
+      };
+
+      test('should add the click cell to element clicked event for a pointer click', async () => {
+        await plugin?.setup?.({ defaultTracking: false, loggerProvider } as BrowserConfig, instance);
+
+        clickLink();
+
+        expect(trackedProperties()).toMatchObject({
+          '[Amplitude] Element Click Cell': '4x3:2,1',
+          '[Amplitude] Element Click Cell Min Size': 64,
+          '[Amplitude] Element Click Cell Max Per Axis': 10,
+        });
+      });
+
+      test('should not add the element size', async () => {
+        await plugin?.setup?.({ defaultTracking: false, loggerProvider } as BrowserConfig, instance);
+
+        clickLink();
+
+        const properties = trackedProperties();
+        expect(properties).not.toHaveProperty('[Amplitude] Element Width');
+        expect(properties).not.toHaveProperty('[Amplitude] Element Height');
+      });
+
+      test.each([
+        ['true', true],
+        ['{ enabled: true }', { enabled: true }],
+      ])('should use the default grid when clickCell is %s', async (_name, clickCell) => {
+        plugin = autocapturePlugin({ debounceTime: TESTING_DEBOUNCE_TIME, clickCell });
+        await plugin?.setup?.({ defaultTracking: false, loggerProvider } as BrowserConfig, instance);
+
+        clickLink();
+
+        expect(trackedProperties()).toMatchObject({
+          '[Amplitude] Element Click Cell': '4x3:2,1',
+          '[Amplitude] Element Click Cell Min Size': 64,
+          '[Amplitude] Element Click Cell Max Per Axis': 10,
+        });
+      });
+
+      test('should use the clickCell grid options', async () => {
+        plugin = autocapturePlugin({
+          debounceTime: TESTING_DEBOUNCE_TIME,
+          clickCell: { minCellSizePx: 100, maxCellsPerAxis: 2 },
+        });
+        await plugin?.setup?.({ defaultTracking: false, loggerProvider } as BrowserConfig, instance);
+
+        // 300 / 100 = 3 columns, capped at 2; 200 / 100 = 2 rows
+        clickLink();
+
+        expect(trackedProperties()).toMatchObject({
+          '[Amplitude] Element Click Cell': '2x2:1,1',
+          '[Amplitude] Element Click Cell Min Size': 100,
+          '[Amplitude] Element Click Cell Max Per Axis': 2,
+        });
+      });
+
+      test('should not add the click cell for a keyboard activation', async () => {
+        await plugin?.setup?.({ defaultTracking: false, loggerProvider } as BrowserConfig, instance);
+
+        const link = mockLinkRect({ left: 100, top: 200, width: 300, height: 200 });
+        link.dispatchEvent(new MouseEvent('click', { detail: 0 }));
+        jest.advanceTimersByTime(TESTING_DEBOUNCE_TIME + 3);
+
+        const properties = trackedProperties();
+        CLICK_CELL_PROPERTIES.forEach((property) => expect(properties).not.toHaveProperty(property));
+      });
+
+      // Remote config delivers `{ enabled: false }` as `false`, so both forms have to turn it off.
+      test.each([
+        ['false', false],
+        ['{ enabled: false }', { enabled: false }],
+      ])('should not add the click cell when clickCell is %s', async (_name, clickCell) => {
+        plugin = autocapturePlugin({ debounceTime: TESTING_DEBOUNCE_TIME, clickCell });
+        await plugin?.setup?.({ defaultTracking: false, loggerProvider } as BrowserConfig, instance);
+
+        clickLink();
+
+        const properties = trackedProperties();
+        CLICK_CELL_PROPERTIES.forEach((property) => expect(properties).not.toHaveProperty(property));
+      });
+    });
+
     test('should only collect element hierarchy once', async () => {
       const config: Partial<BrowserConfig> = {
         defaultTracking: false,

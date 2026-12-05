@@ -30,6 +30,10 @@ export function trackClicks({
 
   return clicks.subscribe((click: ElementBasedTimestampedEvent<ElementBasedEvent>) => {
     /* istanbul ignore next */
-    amplitude?.track(AMPLITUDE_ELEMENT_CLICKED_EVENT, click.targetElementProperties);
+    amplitude?.track(AMPLITUDE_ELEMENT_CLICKED_EVENT, {
+      ...click.targetElementProperties,
+      // Pointer position within the clicked element, read when the click was captured.
+      ...click.clickCellProperties,
+    });
   });
 }

@@ -374,6 +374,32 @@ describe('joined-config', () => {
       expect(elementInteractions).not.toHaveProperty('pageUrlAllowlistRegex');
     });
 
+    describe('clickCell', () => {
+      const applyRemoteClickCell = (clickCell: unknown) => {
+        localConfig = createConfigurationMock({});
+        updateBrowserConfigWithRemoteConfig({ autocapture: { elementInteractions: { clickCell } } }, localConfig);
+        expectIsAutocaptureObjectWithElementInteractions(localConfig);
+        return localConfig.autocapture.elementInteractions.clickCell;
+      };
+
+      test('should deliver a remote `enabled: false` as false', () => {
+        expect(applyRemoteClickCell({ enabled: false })).toBe(false);
+        expect(applyRemoteClickCell({ enabled: false, minCellSizePx: 32, maxCellsPerAxis: 5 })).toBe(false);
+      });
+
+      test('should deliver a remote enabled-only object as true', () => {
+        expect(applyRemoteClickCell({ enabled: true })).toBe(true);
+      });
+
+      test('should deliver the grid parameters of an enabled remote object', () => {
+        expect(applyRemoteClickCell({ enabled: true, minCellSizePx: 32, maxCellsPerAxis: 5 })).toEqual({
+          minCellSizePx: 32,
+          maxCellsPerAxis: 5,
+        });
+        expect(applyRemoteClickCell({ minCellSizePx: 32 })).toEqual({ minCellSizePx: 32 });
+      });
+    });
+
     describe('networkTracking', () => {
       describe('headers', () => {
         test('should translate responseHeaders and requestHeaders to local responseHeaders and requestHeaders', () => {
