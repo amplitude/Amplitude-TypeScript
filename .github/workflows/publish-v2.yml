@@ -1,6 +1,21 @@
 name: Publish v2.x
 
 on:
+  workflow_call:
+    inputs:
+      releaseType:
+        type: string
+        description: Release type (release for main branch, prerelease for feature branches)
+        required: true
+      branch:
+        type: string
+        description: Branch to create pre-release from (only applies to prerelease/dry-run).
+        required: false
+      skipLernaVersion:
+        type: boolean
+        description: Skip `lerna version` and E2E for release/prerelease recovery runs, then only run the publish step. Use this to recover from a partial npm publish where some packages were already released.
+        required: false
+        default: false
   workflow_dispatch:
     inputs:
       releaseType:
@@ -29,7 +44,7 @@ jobs:
     steps:
       - name: Check branch protection
         env:
-          RELEASE_TYPE: ${{ github.event.inputs.releaseType }}
+          RELEASE_TYPE: ${{ inputs.releaseType }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           if [ "$RELEASE_TYPE" = "dry-run" ]; then
@@ -64,7 +79,7 @@ jobs:
       - name: Check out git repository
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
-          ref: ${{ github.event.inputs.branch || github.ref_name }}
+          ref: ${{ inputs.branch || github.ref_name }}
 
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
@@ -85,25 +100,25 @@ jobs:
 
     steps:
       - name: Skip E2E for recovery publish
-        if: ${{ github.event.inputs.skipLernaVersion == 'true' }}
+        if: ${{ inputs.skipLernaVersion }}
         run: echo "Skipping E2E because skipLernaVersion is true"
 
       - name: Check out git repository
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.inputs.branch || github.ref_name }}
+          ref: ${{ inputs.branch || github.ref_name }}
 
       - name: Capture E2E HEAD SHA
         id: head-sha
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Run E2E tests
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         uses: ./.github/actions/e2e-test
         with:
           amplitude-api-key: ${{ secrets.AMPLITUDE_API_KEY }}
@@ -115,18 +130,18 @@ jobs:
 
     steps:
       - name: Skip build and test for recovery publish
-        if: ${{ github.event.inputs.skipLernaVersion == 'true' }}
+        if: ${{ inputs.skipLernaVersion }}
         run: echo "Skipping build and test because skipLernaVersion is true"
 
       - name: Check out git repository
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.inputs.branch || github.ref_name }}
+          ref: ${{ inputs.branch || github.ref_name }}
 
       - name: Build and Test
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         uses: ./.github/actions/build-and-test
         with:
           node-version: 24.x
@@ -160,18 +175,18 @@ jobs:
 
     steps:
       - name: Skip E2E for recovery publish
-        if: ${{ github.event.inputs.skipLernaVersion == 'true' }}
+        if: ${{ inputs.skipLernaVersion }}
         run: echo "Skipping E2E because skipLernaVersion is true"
 
       - name: Check out git repository
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.inputs.branch || github.ref_name }}
+          ref: ${{ inputs.branch || github.ref_name }}
 
       - name: Run React Native E2E harness
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         uses: ./.github/actions/e2e-react-native
         with:
           platform: ${{ matrix.platform }}
@@ -182,7 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm-release
     needs: [authorize, build-and-test, e2e, e2e-react-native]
-    if: ${{ github.event.inputs.releaseType == 'release' }}
+    if: ${{ inputs.releaseType == 'release' }}
     permissions:
       id-token: write # Required for OIDC
       contents: write
@@ -193,7 +208,7 @@ jobs:
     steps:
       - name: Validate protected branch
         env:
-          REF: ${{ github.event.inputs.branch || github.ref_name }}
+          REF: ${{ inputs.branch || github.ref_name }}
         run: |
           case "$REF" in
             main)
@@ -224,28 +239,28 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
-          ref: ${{ github.event.inputs.branch || github.ref_name }}
+          ref: ${{ inputs.branch || github.ref_name }}
 
       # Normal releases already ran unit tests/lint in the build-and-test job.
       # Recovery publishes (skipLernaVersion) skip that job, so run them here.
-      - name: ${{ github.event.inputs.skipLernaVersion == 'true' && 'Build and Test' || 'Build' }}
+      - name: ${{ inputs.skipLernaVersion && 'Build and Test' || 'Build' }}
         uses: ./.github/actions/build-and-test
         with:
           node-version: ${{ matrix.node-version }}
-          run-tests: ${{ github.event.inputs.skipLernaVersion }}
-          run-lint: ${{ github.event.inputs.skipLernaVersion }}
+          run-tests: ${{ inputs.skipLernaVersion }}
+          run-lint: ${{ inputs.skipLernaVersion }}
 
       - name: Verify ref has not advanced since e2e checkout
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         env:
           EXPECTED_SHA: ${{ needs.e2e.outputs.head_sha }}
-          REF: ${{ github.event.inputs.branch || github.ref_name }}
+          REF: ${{ inputs.branch || github.ref_name }}
         run: bash scripts/publish/check-ref-not-advanced.sh
 
       # Only create release version when using from-git (default behavior)
       # from-package mode uses existing package.json versions and doesn't need git tags
       - name: Create release version
-        if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ !inputs.skipLernaVersion }}
         run: |
           echo "Running lerna version..."
 
@@ -277,7 +292,7 @@ jobs:
           S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
 
       - name: Determine analytics-browser release
-        if: ${{ github.event.inputs.releaseType == 'release' }}
+        if: ${{ inputs.releaseType == 'release' }}
         id: linear-version
         run: |
           version=$(node -p "require('./packages/analytics-browser/package.json').version")
@@ -302,7 +317,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm-release
     needs: [authorize, build-and-test, e2e, e2e-react-native]
-    if: ${{ github.event.inputs.releaseType == 'prerelease' || github.event.inputs.releaseType == 'dry-run' }}
+    if: ${{ inputs.releaseType == 'prerelease' || inputs.releaseType == 'dry-run' }}
     permissions:
       id-token: write # Required for OIDC
       contents: write
@@ -314,7 +329,7 @@ jobs:
       - name: Determine branch to use
         id: determine-branch
         env:
-          BRANCH: ${{ github.event.inputs.branch }}
+          BRANCH: ${{ inputs.branch }}
         run: |
           if [ -n "$BRANCH" ]; then
             if ! git check-ref-format --branch "$BRANCH"; then
@@ -343,12 +358,12 @@ jobs:
 
       # Normal releases already ran unit tests/lint in the build-and-test job.
       # Recovery publishes (skipLernaVersion) skip that job, so run them here.
-      - name: ${{ github.event.inputs.skipLernaVersion == 'true' && 'Build and Test' || 'Build' }}
+      - name: ${{ inputs.skipLernaVersion && 'Build and Test' || 'Build' }}
         uses: ./.github/actions/build-and-test
         with:
           node-version: ${{ matrix.node-version }}
-          run-tests: ${{ github.event.inputs.skipLernaVersion }}
-          run-lint: ${{ github.event.inputs.skipLernaVersion }}
+          run-tests: ${{ inputs.skipLernaVersion }}
+          run-lint: ${{ inputs.skipLernaVersion }}
 
       # Keep alphanumeric characters and hyphens, remove other invalid characters
       # Examples:
@@ -368,7 +383,7 @@ jobs:
       # Use --no-push to prevent pushing to remote
       # Version example: 1.0.0 -> 1.1.0-{preid}.0
       - name: Dry run pre-release version
-        if: ${{ github.event.inputs.releaseType == 'dry-run' }}
+        if: ${{ inputs.releaseType == 'dry-run' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PREID: ${{ env.PREID }}
@@ -376,7 +391,7 @@ jobs:
           pnpm deploy:version:dry-run -y --preid "$PREID"
 
       - name: Pre-release version
-        if: ${{ github.event.inputs.releaseType == 'prerelease' && github.event.inputs.skipLernaVersion != 'true' }}
+        if: ${{ inputs.releaseType == 'prerelease' && !inputs.skipLernaVersion }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PREID: ${{ env.PREID }}
@@ -385,7 +400,7 @@ jobs:
           pnpm deploy:version -y --no-private --conventional-prerelease --preid "$PREID" --allow-branch "$BRANCH" --create-release github
 
       - name: Publish SDK prerelease packages to NPM
-        if: ${{ github.event.inputs.releaseType == 'prerelease' }}
+        if: ${{ inputs.releaseType == 'prerelease' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PREID: ${{ env.PREID }}
@@ -394,7 +409,7 @@ jobs:
           pnpm deploy:publish --ignore-scripts --tag "$PREID"
 
       - name: Dry run publish release to NPM
-        if: ${{ github.event.inputs.releaseType == 'dry-run' }}
+        if: ${{ inputs.releaseType == 'dry-run' }}
         env:
           DRY_RUN: true
         run: |
