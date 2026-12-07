@@ -67,8 +67,8 @@ export interface IConfig {
    *
    * For custom `serverUrl` values, this option controls whether compression is attempted.
    * For default Amplitude endpoints, compression remains enabled.
-   * Compression is best-effort and only applies when the platform supports it,
-   * the payload meets the minimum size threshold, and the transport can set request headers.
+   * Compression is best-effort and depends on platform and transport support,
+   * including any minimum payload size the transport applies.
    * @defaultValue `false`
    */
   enableRequestBodyCompression?: boolean;
