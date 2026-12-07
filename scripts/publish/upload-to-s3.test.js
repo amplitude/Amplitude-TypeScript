@@ -30,6 +30,12 @@ const publishers = [
       'analytics-browser-lite-2.0.0-min.js.map',
     ],
   },
+  {
+    name: 'plugin-stub-browser',
+    optionalFiles: true,
+    files: ['amplitude-min.js.gz', 'amplitude-min.js.map'],
+    keys: ['plugin-stub-browser-2.0.0-min.js.gz', 'plugin-stub-browser-2.0.0-min.js.map'],
+  },
   ...['plugin-autocapture-browser', 'plugin-network-capture-browser', 'targeting'].map((name) => ({
     name,
     optionalFiles: true,
