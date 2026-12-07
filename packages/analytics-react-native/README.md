@@ -37,6 +37,14 @@ Initialization is necessary before any instrumentation is done. The API key for 
 amplitude.init(API_KEY);
 ```
 
+### Compressing analytics uploads
+
+On iOS and Android, the SDK uses gzip for analytics uploads to Amplitude's default HTTP V2 and Batch endpoints when React Native's built-in `fetch` and `XMLHttpRequest` are active. React Native's networking layer compresses the JSON body and sends it with the `Content-Encoding: gzip` header.
+
+The SDK sends plain JSON on React Native Web and when it cannot identify React Native's built-in networking. This includes apps using `expo/fetch`, the default fetch in Expo SDK 56. [Expo fetch documentation](https://docs.expo.dev/versions/latest/sdk/expo/#expofetch-api)
+
+Custom endpoints receive uncompressed JSON by default. Set `enableRequestBodyCompression: true` at initialization if your custom endpoint accepts gzip. If an endpoint returns HTTP 415 for a gzip upload, the SDK retries that upload once as uncompressed JSON.
+
 ### Set UserId
 
 Sets an `userId` (usually called after user logs in).

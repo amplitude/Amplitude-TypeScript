@@ -2,14 +2,8 @@ import * as Config from '../src/config';
 import { shouldFetchRemoteConfig } from '../src/config';
 import * as LocalStorageModule from '../src/storage/local-storage';
 import * as core from '@amplitude/analytics-core';
-import {
-  LogLevel,
-  Storage,
-  UserSession,
-  getCookieName,
-  FetchTransport,
-  ReactNativeStorageData,
-} from '@amplitude/analytics-core';
+import { LogLevel, Storage, UserSession, getCookieName, ReactNativeStorageData } from '@amplitude/analytics-core';
+import { ReactNativeFetchTransport } from '../src/transports/fetch';
 import * as BrowserUtils from '@amplitude/analytics-core';
 import { isWeb } from '../src/utils/platform';
 import { uuidPattern } from './helpers/constants';
@@ -67,7 +61,7 @@ describe('config', () => {
           idfv: true,
           country: false,
         },
-        transportProvider: new FetchTransport(),
+        transportProvider: new ReactNativeFetchTransport(),
         useBatch: false,
         trackingSessionEvents: false,
         offline: false,
@@ -133,7 +127,7 @@ describe('config', () => {
           idfv: true,
           country: false,
         },
-        transportProvider: new FetchTransport(),
+        transportProvider: new ReactNativeFetchTransport(),
         useBatch: false,
         trackingSessionEvents: false,
         offline: false,
@@ -218,7 +212,7 @@ describe('config', () => {
           idfv: true,
           country: false,
         },
-        transportProvider: new FetchTransport(),
+        transportProvider: new ReactNativeFetchTransport(),
         useBatch: false,
         _userId: 'userIdFromCookies',
         offline: false,
