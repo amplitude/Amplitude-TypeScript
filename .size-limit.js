@@ -23,8 +23,10 @@ const limits = [
     // unified SDK bundle
     // 238kb → 239kb: Session Replay skips recording under an expired Analytics
     // session (SRC-501), about +0.4kb gzipped.
+    // 239kb → 240kb: autocapture adds the click cell properties to
+    // [Amplitude] Element Clicked, about +0.5kb gzipped.
     path: './packages/unified/lib/scripts/amplitude-min.umd.js.gz',
-    limit: '239kb',
+    limit: '240kb',
     brotli: false,
     ...fileOnly,
   },

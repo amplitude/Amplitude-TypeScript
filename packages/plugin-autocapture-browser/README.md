@@ -77,6 +77,7 @@ Examples:
 |`pageUrlExcludelist`|`(string\|RegExp)[]`|`undefined`| When provided, block tracking on elements matching URLs. Takes precedence over allowlist. |
 |`shouldTrackEventResolver`|`(actionType: ActionType, element: Element) => boolean`|`undefined`| When provided, overwrite all other allowlists and configurations. |
 |`dataAttributePrefix`|`string`|`'data-amp-track-'`| Allow data attributes to be collected in event property. |
+|`clickCell`|`boolean \| { enabled?: boolean; minCellSizePx?: number; maxCellsPerAxis?: number }`|`true`| Send where inside the clicked element a pointer click landed, as `[Amplitude] Element Click Cell` (`<cols>x<rows>:<col>,<row>`, the cell of a grid laid over the element), with the grid parameters in effect as `[Amplitude] Element Click Cell Min Size` (default `64`) and `[Amplitude] Element Click Cell Max Per Axis` (default `10`). Set to `false` to send none of them. |
 
 ### 3. Install plugin to Amplitude SDK
 

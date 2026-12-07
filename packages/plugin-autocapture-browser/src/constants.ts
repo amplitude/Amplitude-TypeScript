@@ -19,6 +19,15 @@ export const AMPLITUDE_EVENT_PROP_ELEMENT_HIERARCHY = '[Amplitude] Element Hiera
 export const AMPLITUDE_EVENT_PROP_ELEMENT_HREF = '[Amplitude] Element Href';
 export const AMPLITUDE_EVENT_PROP_ELEMENT_POSITION_LEFT = '[Amplitude] Element Position Left';
 export const AMPLITUDE_EVENT_PROP_ELEMENT_POSITION_TOP = '[Amplitude] Element Position Top';
+/**
+ * Where inside the clicked element the pointer was: the cell of a grid laid over the
+ * element's bounding box, formatted `<cols>x<rows>:<col>,<row>` (zero-based from the top-left).
+ */
+export const AMPLITUDE_EVENT_PROP_ELEMENT_CLICK_CELL = '[Amplitude] Element Click Cell';
+/** Minimum grid cell size, in CSS pixels, in effect when the click cell was computed. */
+export const AMPLITUDE_EVENT_PROP_ELEMENT_CLICK_CELL_MIN_SIZE = '[Amplitude] Element Click Cell Min Size';
+/** Largest number of grid cells per axis in effect when the click cell was computed. */
+export const AMPLITUDE_EVENT_PROP_ELEMENT_CLICK_CELL_MAX_PER_AXIS = '[Amplitude] Element Click Cell Max Per Axis';
 export const AMPLITUDE_EVENT_PROP_ELEMENT_ARIA_LABEL = '[Amplitude] Element Aria Label';
 export const AMPLITUDE_EVENT_PROP_ELEMENT_ATTRIBUTES = '[Amplitude] Element Attributes';
 export const AMPLITUDE_EVENT_PROP_ELEMENT_PATH = '[Amplitude] Element Path';
@@ -54,6 +63,9 @@ export const AMPLITUDE_VISUAL_TAGGING_HIGHLIGHT_CLASS = 'amp-visual-tagging-sele
 export const DATA_AMP_MASK_ATTRIBUTES = 'data-amp-mask-attributes';
 
 export const DATA_AMP_INTERNAL_SHADOW = 'data-amp-internal-shadow';
+
+export const DEFAULT_CLICK_CELL_MIN_SIZE_PX = 64;
+export const DEFAULT_CLICK_CELL_MAX_PER_AXIS = 10;
 
 export const MAX_MASK_TEXT_PATTERNS = 25;
 
