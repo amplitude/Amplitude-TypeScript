@@ -14,7 +14,7 @@ on:
           - dry-run
       branch:
         type: string
-        description: Branch to create pre-release from (only applies to prerelease/dry-run).
+        description: Branch to create pre-release from, must match prerelease/* (only applies to prerelease and dry-run; must be empty for release).
         required: false
       skipLernaVersion:
         type: boolean
@@ -44,6 +44,47 @@ jobs:
             *)
               echo "❌ This workflow can only be triggered from main or hotfix/* branches."
               echo "Current branch: $REF_NAME"
+              exit 1
+              ;;
+          esac
+
+      # Fail fast: releases always run from the dispatched ref (main or hotfix/*), so the
+      # branch input must be empty. Otherwise every job would check out a different branch.
+      - name: Check release branch input is empty
+        env:
+          RELEASE_TYPE: ${{ github.event.inputs.releaseType }}
+          BRANCH: ${{ github.event.inputs.branch }}
+        run: |
+          if [ "$RELEASE_TYPE" = "release" ] && [ -n "$BRANCH" ]; then
+            echo "❌ The branch input must be left empty for releases."
+            echo "Select main or a hotfix/* branch in 'Use workflow from' instead."
+            echo "Requested branch: $BRANCH"
+            exit 1
+          fi
+          echo "✅ Release branch input check passed"
+
+      # Fail fast: validate the requested pre-release branch before any job checks it out.
+      - name: Check pre-release branch name
+        env:
+          RELEASE_TYPE: ${{ github.event.inputs.releaseType }}
+          BRANCH: ${{ github.event.inputs.branch }}
+        run: |
+          if [ "$RELEASE_TYPE" != "prerelease" ] && [ "$RELEASE_TYPE" != "dry-run" ]; then
+            echo "✅ Pre-release branch check skipped: not a prerelease or dry-run"
+            exit 0
+          fi
+
+          case "$BRANCH" in
+            prerelease/?*)
+              echo "✅ Pre-release branch check passed: $BRANCH"
+              ;;
+            "")
+              echo "❌ No branch specified. Please specify a prerelease/* branch to create pre-release from."
+              exit 1
+              ;;
+            *)
+              echo "❌ Pre-releases can only be created from prerelease/* branches."
+              echo "Requested branch: $BRANCH"
               exit 1
               ;;
           esac
@@ -321,6 +362,15 @@ jobs:
               echo "Invalid branch name: $BRANCH"
               exit 1
             fi
+            case "$BRANCH" in
+              prerelease/?*)
+                ;;
+              *)
+                echo "❌ Pre-releases can only be created from prerelease/* branches."
+                echo "Requested branch: $BRANCH"
+                exit 1
+                ;;
+            esac
             echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
           else
             echo "❌ No branch specified. Please specify a branch to create pre-release from."
