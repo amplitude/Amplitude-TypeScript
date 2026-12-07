@@ -94,22 +94,12 @@ jobs:
         node-version: [24.x]
 
     steps:
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
-          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
-          owner: amplitude
-          repositories: Amplitude-TypeScript
-
       - name: Check out the verified Amplitude-TypeScript commit
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           repository: amplitude/Amplitude-TypeScript
           ref: ${{ needs.authorize.outputs.sourceSha }}
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
 
       # Set the version before building so the bundle reports the same version.
@@ -137,31 +127,8 @@ jobs:
 
       - name: Publish SDK packages to NPM
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
         run: pnpm -r --filter "@amplitude/plugin-stub-browser" publish --no-git-checks
-
-      # The checkout is pinned to a SHA (detached HEAD) with persist-credentials: false,
-      # so push explicitly to the source branch using the GitHub App token.
-      - name: Push commit to Amplitude-TypeScript
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PACKAGE_VERSION: ${{ inputs.singlePackageVersion }}
-          TARGET_BRANCH: ${{ inputs.branch }}
-        run: |
-          git config --global user.name "GitHub Actions"
-          git config --global user.email "github-actions@github.com"
-          git add packages/plugin-stub-browser/package.json packages/plugin-stub-browser/src/version.ts
-          if git diff --cached --quiet; then
-            echo "No version changes to commit"
-            exit 0
-          fi
-          git commit -m "chore(plugin-stub-browser): update package version to $PACKAGE_VERSION"
-          remote_url="https://x-access-token:${GH_TOKEN}@github.com/amplitude/Amplitude-TypeScript.git"
-          # Rebase onto the latest branch tip in case it moved since the source SHA was verified.
-          git fetch "$remote_url" "$TARGET_BRANCH"
-          git rebase FETCH_HEAD
-          git push "$remote_url" "HEAD:refs/heads/$TARGET_BRANCH"
 
       # Kept last on purpose: S3 authorization is expected to fail here, and this
       # must not block the npm publish or the version commit above.
