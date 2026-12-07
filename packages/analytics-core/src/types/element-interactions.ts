@@ -152,6 +152,43 @@ export interface ElementInteractionsOptions {
    * is true. Default is 1. Clamped into [1, 10].
    */
   maxShadowDomDepth?: number;
+
+  /**
+   * Records where inside the clicked element a pointer click landed. A grid is
+   * laid over the element's bounding box and the cell under the pointer is sent
+   * on `[Amplitude] Element Clicked` as `[Amplitude] Element Click Cell`,
+   * formatted `<cols>x<rows>:<col>,<row>` (zero-based, from the top-left),
+   * e.g. `4x3:2,1`. The grid parameters in effect are sent with it as
+   * `[Amplitude] Element Click Cell Min Size` and
+   * `[Amplitude] Element Click Cell Max Per Axis`.
+   *
+   * Set to `false` to send none of these properties.
+   * Set to `true` or an options object to send them with default or custom grid parameters.
+   * Default is true.
+   *
+   * Applied at plugin initialization.
+   */
+  clickCell?: boolean | ClickCellOptions;
+}
+
+export interface ClickCellOptions {
+  /**
+   * Whether the click cell properties are sent.
+   * Default is true.
+   */
+  enabled?: boolean;
+  /**
+   * Minimum width and height of a grid cell, in CSS pixels. The grid has
+   * `clamp(floor(size / minCellSizePx), 1, maxCellsPerAxis)` cells on each axis,
+   * so an element smaller than twice this size on an axis gets one cell on that axis.
+   * Default is 64. Values that are not a positive number fall back to the default.
+   */
+  minCellSizePx?: number;
+  /**
+   * Largest number of cells along one axis. Fractional values are rounded down.
+   * Default is 10. Values below 1 fall back to the default.
+   */
+  maxCellsPerAxis?: number;
 }
 
 type MatchingCondition = {
