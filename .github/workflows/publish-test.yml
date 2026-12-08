@@ -85,7 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [authorize]
     if: ${{ inputs.releaseType == 'release' }}
-    environment: amplitude-typescript-release
+    environment: amplitude-typescript-publish
     permissions:
       id-token: write
       contents: write
