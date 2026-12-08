@@ -250,21 +250,11 @@ jobs:
               ;;
           esac
 
-      # Mint a short-lived GitHub App installation token. The app is on the branch
-      # ruleset bypass list, so it can push the lerna version commit + tags directly
-      # to the protected branch (a plain PAT/GITHUB_TOKEN is rejected by the ruleset).
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
-          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
-
       - name: Check out git repository
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
           ref: ${{ github.event.inputs.branch || github.ref_name }}
 
       # Normal releases already ran unit tests/lint in the build-and-test job.
@@ -283,18 +273,38 @@ jobs:
           REF: ${{ github.event.inputs.branch || github.ref_name }}
         run: bash scripts/publish/check-ref-not-advanced.sh
 
+      # Mint a short-lived, contents-only GitHub App installation token after install/build
+      # so dependency and build scripts cannot read it. The app is on the branch ruleset
+      # bypass list, so it can push the lerna version commit + tags directly to the
+      # protected branch (a plain PAT/GITHUB_TOKEN is rejected by the ruleset).
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
+          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
+          permission-contents: write
+
       # Only create release version when using from-git (default behavior)
       # from-package mode uses existing package.json versions and doesn't need git tags
       - name: Create release version
         if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           echo "Running lerna version..."
+
+          # Pass git auth only for this command rather than persisting it in .git/config.
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
 
           # Stream output so runner shutdowns and canceled runs retain Lerna's progress.
           LOG_FILE=$(mktemp)
           trap 'rm -f "$LOG_FILE"' EXIT
           set +e
-          GH_TOKEN=${{ steps.app-token.outputs.token }} pnpm deploy:version -y --no-private --create-release github 2>&1 | tee "$LOG_FILE"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="$AUTH_HEADER" \
+          pnpm deploy:version -y --no-private --create-release github 2>&1 | tee "$LOG_FILE"
           EXIT_CODE=${PIPESTATUS[0]}
           set -e
 
@@ -312,10 +322,11 @@ jobs:
           echo "✅ Successfully created release version"
 
       - name: Publish SDK packages to NPM
-        run: |
-          GH_TOKEN=${{ steps.app-token.outputs.token }} pnpm deploy:publish
         env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
+        run: |
+          pnpm deploy:publish
 
       - name: Determine analytics-browser release
         if: ${{ github.event.inputs.releaseType == 'release' }}
@@ -377,19 +388,12 @@ jobs:
             exit 1
           fi
 
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
-          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
-
       - name: Check out git repository
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           ref: ${{ steps.determine-branch.outputs.branch }}
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       # Normal releases already ran unit tests/lint in the build-and-test job.
       # Recovery publishes (skipLernaVersion) skip that job, so run them here.
@@ -420,10 +424,20 @@ jobs:
       - name: Dry run pre-release version
         if: ${{ github.event.inputs.releaseType == 'dry-run' }}
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PREID: ${{ env.PREID }}
         run: |
           pnpm deploy:version:dry-run -y --preid "$PREID"
+
+      # Mint a short-lived, contents-only GitHub App installation token after install/build
+      # so dependency and build scripts cannot read it. Skipped on dry-run.
+      - name: Generate GitHub App token
+        if: ${{ github.event.inputs.releaseType == 'prerelease' }}
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
+          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
+          permission-contents: write
 
       - name: Pre-release version
         if: ${{ github.event.inputs.releaseType == 'prerelease' && github.event.inputs.skipLernaVersion != 'true' }}
@@ -432,6 +446,10 @@ jobs:
           PREID: ${{ env.PREID }}
           BRANCH: ${{ steps.determine-branch.outputs.branch }}
         run: |
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="$AUTH_HEADER" \
           pnpm deploy:version -y --no-private --conventional-prerelease --preid "$PREID" --allow-branch "$BRANCH" --create-release github
 
       - name: Publish SDK prerelease packages to NPM
