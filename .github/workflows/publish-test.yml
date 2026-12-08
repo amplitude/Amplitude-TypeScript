@@ -2,6 +2,11 @@ name: Publish Test Package
 
 on:
   workflow_call:
+    secrets:
+      AMPLITUDE_DEV_EXP_APP_ID:
+        required: false
+      AMPLITUDE_DEV_EXP_PRIVATE_KEY:
+        required: false
     inputs:
       releaseType:
         type: string
