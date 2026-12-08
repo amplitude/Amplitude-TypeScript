@@ -191,7 +191,10 @@ const config = {
   appRegistryComponentName: 'app',
   defaultRunner: runners[0].name,
   runners,
-  // Host-side mock HTTP API for network tracking, analytics uploads, and diagnostics.
+  // Host-side mock HTTP API:
+  // /api/status/:code (network-tracking.harness.ts),
+  // /analytics/gzip (upload-compression.harness.ts), and
+  // /diagnostics/* (diagnostics-storage.harness.ts).
   plugins: [mockApiPlugin()],
 };
 
