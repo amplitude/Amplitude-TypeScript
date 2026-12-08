@@ -19,7 +19,7 @@ export class ReactNativeFetchTransport extends FetchTransport {
     if (
       !shouldCompressUploadBody ||
       nativeFetch.polyfill !== true ||
-      (Platform.OS !== 'ios' && Platform.OS !== 'android') ||
+      !['android', 'ios'].includes(Platform.OS) ||
       !usesReactNativeXhr() ||
       typeof options.body !== 'string'
     ) {
