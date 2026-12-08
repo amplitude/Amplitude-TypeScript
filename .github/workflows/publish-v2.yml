@@ -340,15 +340,6 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Sync release to Linear
-        if: ${{ steps.linear-version.outputs.published == 'true' }}
-        continue-on-error: true
-        uses: linear/linear-release-action@3b634623620454bac33390451a1dd15ba78e3dc4 # v0
-        with:
-          access_key: ${{ secrets.LINEAR_ACCESS_KEY }}
-          command: sync
-          version: ${{ steps.linear-version.outputs.version }}
-
   prerelease:
     name: Publish SDK prerelease
     runs-on: ubuntu-latest
