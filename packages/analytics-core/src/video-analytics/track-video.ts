@@ -60,6 +60,7 @@ export function trackHtmlVideo(videoEl: HTMLMediaElement | MuxElement, handlers:
   // reaching the end of the media fires `pause` right before `ended`, so end of media is
   // reported once, as `ended`
   let hasReportedEnded = false;
+  let lastPlayEvent: VideoEvent | null = null;
 
   const playHandler = () => {
     hasReportedEnded = false;
@@ -67,6 +68,7 @@ export function trackHtmlVideo(videoEl: HTMLMediaElement | MuxElement, handlers:
       ...getVideoData(videoEl),
       ...(vendor === 'mux' ? getMuxMetadata(videoEl) : {}),
     };
+    lastPlayEvent = startEvent;
     handlers.onPlay(startEvent);
   };
   videoEl.addEventListener('playing', playHandler);
@@ -153,14 +155,16 @@ export function trackHtmlVideo(videoEl: HTMLMediaElement | MuxElement, handlers:
   };
   videoEl.addEventListener('timeupdate', timeupdateHandler);
 
-  // report the media that was playing before a source change as over, using the last
-  // timeupdate because the element has already been reset by the time we hear about it
+  // The element may already reflect the incoming media. Use the last timeupdate,
+  // or the outgoing media's play event if playback started before the first tick.
   const endCurrentMedia = (cause?: VideoStopCause) => {
-    if (videoData && !hasReportedEnded) {
-      hasReportedEnded = true;
-      handlers.onEnded(videoData, cause);
-    }
+    const lastEvent = videoData ?? lastPlayEvent;
     videoData = null;
+    lastPlayEvent = null;
+    if (lastEvent && !hasReportedEnded) {
+      hasReportedEnded = true;
+      handlers.onEnded(lastEvent, cause);
+    }
   };
 
   let currentSource = getEffectiveSource(videoEl);

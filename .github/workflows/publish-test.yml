@@ -2,6 +2,11 @@ name: Publish Test Package
 
 on:
   workflow_call:
+    secrets:
+      AMPLITUDE_DEV_EXP_APP_ID:
+        required: false
+      AMPLITUDE_DEV_EXP_PRIVATE_KEY:
+        required: false
     inputs:
       releaseType:
         type: string
@@ -85,7 +90,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [authorize]
     if: ${{ inputs.releaseType == 'release' }}
-    environment: npm-release
+    environment: amplitude-typescript-publish
     permissions:
       id-token: write
       contents: write
@@ -168,7 +173,7 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
         with:
-          role-to-assume: arn:aws:iam::358203115967:role/gha-amplitude-typescript-role
+          role-to-assume: arn:aws:iam::358203115967:role/gha-sdk-cdn-release-prod-us
           aws-region: us-west-2
 
       - name: Check S3 authorization
