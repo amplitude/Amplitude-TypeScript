@@ -34,8 +34,23 @@ export type EventsManagerWithBeacon<Type extends EventType> = AmplitudeSessionRe
  * - `send`: no gate, or the batch's session has passed it.
  * - `hold`: the batch's session is the current one and hasn't passed yet.
  * - `drop`: the batch's session ended without passing, so it never will.
+ * - `buffer` (pre-recording): the session has not matched targeting yet. Events go to a
+ *   capped in-memory buffer instead of the store, and are uploaded only if it matches.
  */
-export type SendDecision = 'send' | 'hold' | 'drop';
+export type SendDecision = 'send' | 'hold' | 'drop' | 'buffer';
+
+// Pre-recording: cap on the local buffer, measured in serialized event characters.
+export const DEFAULT_PRE_RECORD_MAX_BYTES = 10_000_000;
+// Ask for a new full snapshot (a cut point) after this share of the cap has accumulated since
+// the last one, so an over-cap buffer can drop its oldest segment and still start with a baseline.
+const PRE_RECORD_CHECKOUT_FRACTION = 0.25;
+// Full snapshots are expensive on large DOMs; size-triggered ones are at least this far apart.
+export const PRE_RECORD_MIN_CHECKOUT_INTERVAL_MS = 30_000;
+// Each uploaded pre-record chunk stays well below the 10 MB ingest split threshold.
+const PRE_RECORD_CHUNK_BYTES = 1_000_000;
+// compressEvent() always serializes `type` first, so a Meta event (type 4, emitted right before
+// every FullSnapshot) can be found without JSON.parse.
+const META_EVENT_PREFIX = '{"type":4,';
 
 export const createEventsManager = async <Type extends EventType>({
   config,
@@ -47,6 +62,8 @@ export const createEventsManager = async <Type extends EventType>({
   storeType,
   trackDestinationWorkerScript,
   getSendDecision,
+  onPreRecordCheckout,
+  onPreRecordAbandon,
 }: {
   config: SessionReplayJoinedConfig;
   type: Type;
@@ -57,6 +74,10 @@ export const createEventsManager = async <Type extends EventType>({
   storeType: StoreType;
   trackDestinationWorkerScript?: string;
   getSendDecision?: (sessionId: number) => SendDecision;
+  /** Pre-recording needs a new full snapshot to cut at. */
+  onPreRecordCheckout?: () => void;
+  /** Pre-recording can't fit even one full snapshot under the cap; stop pre-recording this session. */
+  onPreRecordAbandon?: () => void;
 }): Promise<EventsManagerWithBeacon<Type>> => {
   // Configurable per-single-event drop cap (defaults to MAX_SINGLE_EVENT_SIZE); enforced both
   // here as a pre-send backstop and at capture time in EventCompressor.
@@ -172,6 +193,145 @@ export const createEventsManager = async <Type extends EventType>({
     }
   };
 
+  // Pre-recording buffer: the current session's events from the start of recording until it
+  // matches targeting. Memory only, never in the store (so sendStoredEvents can't upload it on a
+  // later page load) and never in the beacon buffer (so an unmatched session never leaves the page).
+  //
+  // `checkpoints` are indexes of Meta events. Each starts a self-contained segment (Meta +
+  // FullSnapshot + incrementals), so the buffer is only ever cut at a checkpoint and always
+  // starts with a baseline the player can render. Cut points come from full snapshots requested
+  // once enough data has accumulated (`onPreRecordCheckout`). Over the cap, the oldest segments
+  // are dropped. If the newest segment alone is over the cap, the buffer is dropped and a new
+  // snapshot is requested; if that snapshot alone is over the cap, pre-recording gives up for
+  // the session (`onPreRecordAbandon`) and capture falls back to starting at the match.
+  const preRecordMaxBytes = config.preRecording?.maxBufferBytes ?? DEFAULT_PRE_RECORD_MAX_BYTES;
+  const preRecordCheckoutBytes = preRecordMaxBytes * PRE_RECORD_CHECKOUT_FRACTION;
+  type PreRecordBuffer = {
+    events: string[];
+    bytes: number;
+    checkpoints: { idx: number; bytesBefore: number; at: number }[];
+    checkoutRequested: boolean;
+  };
+  const preRecordBySession = new Map<number, PreRecordBuffer>();
+  // When the buffer last had to be dropped whole, per session. A second forced drop within
+  // PRE_RECORD_MIN_CHECKOUT_INTERVAL_MS means the page produces data faster than the cap allows.
+  const lastForcedDrop = new Map<number, number>();
+
+  // Deferred: addEvent runs inside the compressor's processing loop, and taking a snapshot
+  // synchronously there re-enters it, so events queued before the snapshot would land after it.
+  let checkoutScheduled = false;
+  const scheduleCheckout = () => {
+    if (checkoutScheduled) return;
+    checkoutScheduled = true;
+    setTimeout(() => {
+      checkoutScheduled = false;
+      onPreRecordCheckout?.();
+    }, 0);
+  };
+
+  const requestPreRecordCheckout = (buf: PreRecordBuffer) => {
+    if (buf.checkoutRequested) return;
+    buf.checkoutRequested = true;
+    scheduleCheckout();
+  };
+
+  // Drops everything before checkpoint `pos`.
+  const trimPreRecordTo = (buf: PreRecordBuffer, pos: number) => {
+    const { idx: cut, bytesBefore } = buf.checkpoints[pos];
+    buf.events = buf.events.slice(cut);
+    buf.bytes -= bytesBefore;
+    buf.checkpoints = buf.checkpoints
+      .slice(pos)
+      .map((c) => ({ idx: c.idx - cut, bytesBefore: c.bytesBefore - bytesBefore, at: c.at }));
+  };
+
+  const bufferPreRecordEvent = (sessionId: number, data: string) => {
+    // Only the current session can be buffering; anything else is a stale unmatched session.
+    for (const key of preRecordBySession.keys()) {
+      if (String(key) !== String(sessionId)) preRecordBySession.delete(key);
+    }
+    for (const key of lastForcedDrop.keys()) {
+      if (String(key) !== String(sessionId)) lastForcedDrop.delete(key);
+    }
+    let buf = preRecordBySession.get(sessionId);
+    if (!buf) {
+      buf = { events: [], bytes: 0, checkpoints: [], checkoutRequested: false };
+      preRecordBySession.set(sessionId, buf);
+    }
+    if (data.startsWith(META_EVENT_PREFIX)) {
+      buf.checkpoints.push({ idx: buf.events.length, bytesBefore: buf.bytes, at: Date.now() });
+      buf.checkoutRequested = false;
+    } else if (buf.checkpoints.length === 0) {
+      // No baseline yet (e.g. the tail of a dropped segment). Not renderable on its own; skip.
+      return;
+    }
+    buf.events.push(data);
+    buf.bytes += data.length;
+
+    if (buf.bytes > preRecordMaxBytes) {
+      // Keep the oldest segment boundary that fits under the cap.
+      const total = buf.bytes;
+      const pos = buf.checkpoints.findIndex((c) => total - c.bytesBefore <= preRecordMaxBytes);
+      if (pos > 0) {
+        trimPreRecordTo(buf, pos);
+      } else if (pos === -1) {
+        // The newest segment alone is over the cap. If it is little more than its snapshot, a
+        // new snapshot won't fit either; if the last forced drop was recent, the page outpaces
+        // the cap. Either way, give up for this session.
+        const last = buf.checkpoints[buf.checkpoints.length - 1];
+        const snapshotOnly = buf.events.length - last.idx <= 2;
+        const previousDrop = lastForcedDrop.get(sessionId);
+        const now = Date.now();
+        const droppedRecently = previousDrop !== undefined && now - previousDrop < PRE_RECORD_MIN_CHECKOUT_INTERVAL_MS;
+        preRecordBySession.delete(sessionId);
+        lastForcedDrop.set(sessionId, now);
+        if (snapshotOnly || droppedRecently) {
+          config.loggerProvider.log(
+            snapshotOnly
+              ? 'Pre-recording stopped: a full snapshot is larger than the pre-record buffer cap.'
+              : 'Pre-recording stopped: the page fills the pre-record buffer faster than it can be trimmed.',
+          );
+          onPreRecordAbandon?.();
+        } else {
+          config.loggerProvider.log('Pre-recording buffer over cap; dropping it and taking a new full snapshot.');
+          scheduleCheckout();
+        }
+        return;
+      }
+    }
+
+    const last = buf.checkpoints[buf.checkpoints.length - 1];
+    if (
+      buf.bytes - last.bytesBefore >= preRecordCheckoutBytes &&
+      Date.now() - last.at >= PRE_RECORD_MIN_CHECKOUT_INTERVAL_MS
+    ) {
+      requestPreRecordCheckout(buf);
+    }
+  };
+
+  const flushPreRecord = (sessionId: number, deviceId: string) => {
+    const buf = preRecordBySession.get(sessionId);
+    preRecordBySession.delete(sessionId);
+    if (!buf || buf.events.length === 0) return;
+    config.loggerProvider.log(
+      `Uploading ${buf.events.length} pre-recorded event(s) (${Math.round(
+        buf.bytes / 1024,
+      )} KB) for session ${sessionId}.`,
+    );
+    let chunk: string[] = [];
+    let chunkBytes = 0;
+    for (const e of buf.events) {
+      if (chunk.length > 0 && chunkBytes + e.length > PRE_RECORD_CHUNK_BYTES) {
+        sendEventsList({ events: chunk, sessionId, deviceId });
+        chunk = [];
+        chunkBytes = 0;
+      }
+      chunk.push(e);
+      chunkBytes += e.length;
+    }
+    if (chunk.length > 0) sendEventsList({ events: chunk, sessionId, deviceId });
+  };
+
   /**
    * Immediately sends events to the track destination.
    */
@@ -258,6 +418,8 @@ export const createEventsManager = async <Type extends EventType>({
   };
 
   const releaseHeldSequences = (sessionId: number, deviceId: string) => {
+    // Pre-recorded events are the oldest of the session, so they go out first.
+    flushPreRecord(sessionId, deviceId);
     const held = heldBySession.get(sessionId);
     if (!held) return;
     heldBySession.delete(sessionId);
@@ -274,7 +436,10 @@ export const createEventsManager = async <Type extends EventType>({
     // current session right after calling sendEvents() for the previous one.
     const decision = getSendDecision?.(sessionId) ?? 'send';
     if (decision !== 'send') {
-      if (decision === 'drop') heldBySession.delete(sessionId);
+      if (decision === 'drop') {
+        heldBySession.delete(sessionId);
+        preRecordBySession.delete(sessionId);
+      }
       return;
     }
     // Snapshot the absolute end-index before the async store read so that any events
@@ -341,6 +506,12 @@ export const createEventsManager = async <Type extends EventType>({
     // Decide synchronously before the async store write, for the same reason as
     // sendCurrentSequenceEvents.
     const decision = getSendDecision?.(sessionId) ?? 'send';
+    if (decision === 'buffer') {
+      // Not in the store (so sendStoredEvents can't upload it on a later page load) and not in
+      // the beacon buffer (so an unmatched session never leaves the page).
+      bufferPreRecordEvent(sessionId, event.data);
+      return;
+    }
     // Record the absolute index of this event in the beacon buffer before the async
     // store operation. If a batch split occurs, we advance the window up to (but not
     // including) this event so that it starts the next pending window.
@@ -355,6 +526,7 @@ export const createEventsManager = async <Type extends EventType>({
           releaseHeldSequences(sessionId, deviceId);
         } else if (decision === 'drop') {
           heldBySession.delete(sessionId);
+          preRecordBySession.delete(sessionId);
           // A session that never passed the gate: nothing of it should reach a beacon.
           advanceBeaconWindow(sessionId, Infinity);
         }
