@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.0.0-prereleasereusable-workflow.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified-react-native@1.0.0-beta.19...@amplitude/unified-react-native@1.0.0-prereleasereusable-workflow.0) (2026-12-09)
+
+**Note:** Version bump only for package @amplitude/unified-react-native
+
+
+
+
+
 # [1.0.0-beta.20](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified-react-native@1.0.0-beta.19...@amplitude/unified-react-native@1.0.0-beta.20) (2026-12-09)
 
 **Note:** Version bump only for package @amplitude/unified-react-native

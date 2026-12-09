@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [0.1.0-prereleasereusable-workflow.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/segment-session-replay-plugin-react-native@0.1.0-beta.6...@amplitude/segment-session-replay-plugin-react-native@0.1.0-prereleasereusable-workflow.0) (2026-12-09)
+
+**Note:** Version bump only for package @amplitude/segment-session-replay-plugin-react-native
+
+
+
+
+
 # [0.1.0-beta.6](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/segment-session-replay-plugin-react-native@0.1.0-beta.5...@amplitude/segment-session-replay-plugin-react-native@0.1.0-beta.6) (2026-12-04)
 
 **Note:** Version bump only for package @amplitude/segment-session-replay-plugin-react-native

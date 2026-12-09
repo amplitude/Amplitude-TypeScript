@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [2.13.2-prereleasereusable-workflow.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-view-tracking-browser@2.13.0...@amplitude/plugin-page-view-tracking-browser@2.13.2-prereleasereusable-workflow.0) (2026-12-09)
+
+**Note:** Version bump only for package @amplitude/plugin-page-view-tracking-browser
+
+
+
+
+
 ## [2.13.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-view-tracking-browser@2.13.0...@amplitude/plugin-page-view-tracking-browser@2.13.1) (2026-12-09)
 
 **Note:** Version bump only for package @amplitude/plugin-page-view-tracking-browser
