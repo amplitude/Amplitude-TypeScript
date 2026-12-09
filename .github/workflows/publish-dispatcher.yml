@@ -21,6 +21,9 @@ on:
         required: false
       AMPLITUDE_DEV_EXP_PRIVATE_KEY:
         required: false
+      AWS_ROLE_ARN:
+        description: Full AWS role ARN for publish jobs that configure AWS credentials
+        required: false
       S3_BUCKET_NAME:
         required: false
 
@@ -28,24 +31,6 @@ permissions:
   contents: read
 
 jobs:
-  check-aws-credentials:
-    name: Check AWS OIDC credentials
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: amplitude-typescript-publish
-    permissions:
-      id-token: write
-    steps:
-      - name: Assume the S3 publishing role
-        uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
-        with:
-          role-to-assume: arn:aws:iam::358203115967:role/gha-sdk-cdn-release-prod-us
-          aws-region: us-west-2
-          audience: sts.amazonaws.com
-
-      - name: Verify AWS caller identity
-        run: aws sts get-caller-identity --query Arn --output text
-
   authorize:
     name: Authorize and Verify Packages on NPM
     runs-on: ubuntu-latest
@@ -253,7 +238,7 @@ jobs:
   deploy:
     name: Publish SDK packages
     runs-on: ubuntu-latest
-    environment: npm-release
+    environment: amplitude-typescript-publish
     needs: [authorize, build-and-test, e2e, e2e-react-native]
     if: ${{ inputs.releaseType == 'release' }}
     permissions:
@@ -297,6 +282,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           run-tests: ${{ inputs.skipLernaVersion }}
           run-lint: ${{ inputs.skipLernaVersion }}
+          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
 
       - name: Verify ref has not advanced since e2e checkout
         if: ${{ !inputs.skipLernaVersion }}
@@ -375,7 +361,7 @@ jobs:
   prerelease:
     name: Publish SDK prerelease
     runs-on: ubuntu-latest
-    environment: npm-release
+    environment: amplitude-typescript-publish
     needs: [authorize, build-and-test, e2e, e2e-react-native]
     if: ${{ inputs.releaseType == 'prerelease' || inputs.releaseType == 'dry-run' }}
     permissions:
@@ -427,6 +413,7 @@ jobs:
           run-tests: ${{ inputs.skipLernaVersion }}
           run-lint: ${{ inputs.skipLernaVersion }}
           configure-aws: ${{ inputs.releaseType != 'dry-run' }}
+          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
 
       # Keep alphanumeric characters and hyphens, remove other invalid characters
       # Examples:
