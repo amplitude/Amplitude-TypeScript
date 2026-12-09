@@ -7,6 +7,8 @@ on:
         required: false
       AMPLITUDE_DEV_EXP_PRIVATE_KEY:
         required: false
+      RELEASE_SSH_SIGNING_KEY:
+        required: false
     inputs:
       releaseType:
         type: string
@@ -138,7 +140,6 @@ jobs:
           package-scope: '@amplitude/plugin-stub-browser'
           run-tests: 'false'
           run-lint: 'false'
-          configure-git: 'false'
 
       - name: Publish SDK packages to NPM
         env:
@@ -153,19 +154,23 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PACKAGE_VERSION: ${{ inputs.singlePackageVersion }}
           TARGET_BRANCH: ${{ inputs.branch }}
+          RELEASE_SSH_SIGNING_KEY: ${{ secrets.RELEASE_SSH_SIGNING_KEY }}
         run: |
-          git config --global user.name "GitHub Actions"
-          git config --global user.email "github-actions@github.com"
           git add packages/plugin-stub-browser/package.json packages/plugin-stub-browser/src/version.ts
           if git diff --cached --quiet; then
             echo "No version changes to commit"
             exit 0
           fi
-          git commit -m "chore(plugin-stub-browser): update package version to $PACKAGE_VERSION"
+
+          release_dir=$(mktemp -d)
+          trap 'rm -rf "$release_dir"' EXIT
+          bash scripts/publish/configure-git-signing.sh "$release_dir/signing-key"
+          unset RELEASE_SSH_SIGNING_KEY
+          git commit --gpg-sign -m "chore(plugin-stub-browser): update package version to $PACKAGE_VERSION"
           remote_url="https://x-access-token:${GH_TOKEN}@github.com/amplitude/Amplitude-TypeScript.git"
           # Rebase onto the latest branch tip in case it moved since the source SHA was verified.
           git fetch "$remote_url" "$TARGET_BRANCH"
-          git rebase FETCH_HEAD
+          git rebase --gpg-sign FETCH_HEAD
           git push "$remote_url" "HEAD:refs/heads/$TARGET_BRANCH"
 
       # Kept last on purpose: S3 authorization is expected to fail here, and this
