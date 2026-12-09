@@ -291,20 +291,25 @@ jobs:
         if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_SSH_SIGNING_KEY: ${{ secrets.RELEASE_SSH_SIGNING_KEY }}
         run: |
           echo "Running lerna version..."
+
+          release_dir=$(mktemp -d)
+          trap 'rm -rf "$release_dir"' EXIT
+          bash scripts/publish/configure-git-signing.sh "$release_dir/signing-key"
+          unset RELEASE_SSH_SIGNING_KEY
 
           # Pass git auth only for this command rather than persisting it in .git/config.
           AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
 
           # Stream output so runner shutdowns and canceled runs retain Lerna's progress.
-          LOG_FILE=$(mktemp)
-          trap 'rm -f "$LOG_FILE"' EXIT
+          LOG_FILE="$release_dir/lerna.log"
           set +e
           GIT_CONFIG_COUNT=1 \
           GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
           GIT_CONFIG_VALUE_0="$AUTH_HEADER" \
-          pnpm deploy:version -y --no-private --create-release github 2>&1 | tee "$LOG_FILE"
+          pnpm deploy:version -y --no-private --create-release github --sign-git-commit 2>&1 | tee "$LOG_FILE"
           EXIT_CODE=${PIPESTATUS[0]}
           set -e
 
