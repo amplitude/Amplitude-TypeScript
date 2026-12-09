@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.15.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-react-native@1.15.1...@amplitude/analytics-react-native@1.15.2) (2026-12-09)
+
+**Note:** Version bump only for package @amplitude/analytics-react-native
+
+
+
+
+
 ## [1.15.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-react-native@1.15.0...@amplitude/analytics-react-native@1.15.1) (2026-12-04)
 
 **Note:** Version bump only for package @amplitude/analytics-react-native
