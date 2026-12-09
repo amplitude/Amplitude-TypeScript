@@ -265,6 +265,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           run-tests: ${{ github.event.inputs.skipLernaVersion }}
           run-lint: ${{ github.event.inputs.skipLernaVersion }}
+          aws-role-arn: arn:aws:iam::358203115967:role/gha-amplitude-typescript-role
 
       - name: Verify ref has not advanced since e2e checkout
         if: ${{ github.event.inputs.skipLernaVersion != 'true' }}
@@ -394,6 +395,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           run-tests: ${{ github.event.inputs.skipLernaVersion }}
           run-lint: ${{ github.event.inputs.skipLernaVersion }}
+          aws-role-arn: arn:aws:iam::358203115967:role/gha-amplitude-typescript-role
 
       # Keep alphanumeric characters and hyphens, remove other invalid characters
       # Examples:
