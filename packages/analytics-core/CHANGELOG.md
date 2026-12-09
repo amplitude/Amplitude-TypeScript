@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.66.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.65.0...@amplitude/analytics-core@2.66.0) (2026-12-09)
+
+
+### Bug Fixes
+
+* **video-analytics:** handle case where video changed before playhead moves ([#2215](https://github.com/amplitude/Amplitude-TypeScript/issues/2215)) ([ad9312e](https://github.com/amplitude/Amplitude-TypeScript/commit/ad9312e07f4fa73c2f41d40f4242f45fc8ca7cb9))
+
+
+### Features
+
+* **plugin-autocapture-browser:** add click cell properties to Element Clicked ([#2211](https://github.com/amplitude/Amplitude-TypeScript/issues/2211)) ([d2b9592](https://github.com/amplitude/Amplitude-TypeScript/commit/d2b9592e3275db1d8d8766cd83042664f19a641e))
+
+
+
+
+
 # [2.65.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.64.0...@amplitude/analytics-core@2.65.0) (2026-12-02)
 
 
