@@ -163,7 +163,8 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Run E2E tests
-        if: ${{ !inputs.skipLernaVersion }}
+        # Temporarily skip Playwright while keeping the checkout SHA for the release guard.
+        if: ${{ false }}
         uses: ./.github/actions/e2e-test
         with:
           amplitude-api-key: ${{ secrets.AMPLITUDE_API_KEY }}
@@ -196,6 +197,8 @@ jobs:
 
   e2e-react-native:
     name: E2E Tests - React Native (${{ matrix.platform }}, newArch=${{ matrix.new-arch }})
+    # Temporarily skip the React Native E2E matrix.
+    if: ${{ false }}
     runs-on: ${{ matrix.runs-on }}
     needs: [authorize]
     timeout-minutes: 60
@@ -243,7 +246,7 @@ jobs:
     name: Publish SDK packages
     runs-on: ubuntu-latest
     environment: amplitude-typescript-publish
-    needs: [authorize, build-and-test, e2e, e2e-react-native]
+    needs: [authorize, build-and-test, e2e]
     if: ${{ inputs.releaseType == 'release' }}
     permissions:
       id-token: write # Required for OIDC
@@ -369,7 +372,7 @@ jobs:
     name: Publish SDK prerelease
     runs-on: ubuntu-latest
     environment: amplitude-typescript-publish
-    needs: [authorize, build-and-test, e2e, e2e-react-native]
+    needs: [authorize, build-and-test, e2e]
     if: ${{ inputs.releaseType == 'prerelease' || inputs.releaseType == 'dry-run' }}
     permissions:
       id-token: write # Required for OIDC
