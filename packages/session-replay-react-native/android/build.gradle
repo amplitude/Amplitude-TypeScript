@@ -110,7 +110,7 @@ repositories {
 def kotlin_version = getExtOrDefault("kotlinVersion")
 
 dependencies {
-  implementation("com.amplitude:session-replay-android:[0.34.1,0.35.0)")
+  implementation("com.amplitude:session-replay-android:[0.34.2,0.35.0)")
   implementation("com.amplitude:analytics-android:[1.37.0,1.38.0)")
 
   // For < 0.71, this will be from the local maven repo
