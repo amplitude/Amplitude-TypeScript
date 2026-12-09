@@ -30,19 +30,17 @@ permissions:
 jobs:
   check-aws-credentials:
     name: Check AWS OIDC credentials
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment: amplitude-typescript-publish
+    environment: npm-release
     permissions:
       id-token: write
     steps:
       - name: Assume the S3 publishing role
         uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
         with:
-          role-to-assume: arn:aws:iam::358203115967:role/gha-sdk-cdn-release-prod-us
+          role-to-assume: arn:aws:iam::358203115967:role/gha-amplitude-typescript-role
           aws-region: us-west-2
-          audience: sts.amazonaws.com
 
       - name: Verify AWS caller identity
         run: aws sts get-caller-identity --query Arn --output text
@@ -150,11 +148,12 @@ jobs:
 
   e2e:
     name: E2E Tests
-    if: ${{ false }}
     runs-on: ubuntu-latest
     needs: [authorize]
     container:
       image: mcr.microsoft.com/playwright:v1.55.1
+    outputs:
+      head_sha: ${{ steps.head-sha.outputs.sha }}
 
     steps:
       - name: Skip E2E for recovery publish
@@ -168,6 +167,13 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.branch || github.ref_name }}
 
+      - name: Capture E2E HEAD SHA
+        id: head-sha
+        if: ${{ !inputs.skipLernaVersion }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Run E2E tests
         if: ${{ !inputs.skipLernaVersion }}
         uses: ./.github/actions/e2e-test
@@ -178,8 +184,6 @@ jobs:
     name: Build and Test
     runs-on: ubuntu-latest
     needs: [authorize]
-    outputs:
-      head_sha: ${{ steps.head-sha.outputs.sha }}
 
     steps:
       - name: Skip build and test for recovery publish
@@ -193,11 +197,6 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.branch || github.ref_name }}
 
-      - name: Capture build and test HEAD SHA
-        id: head-sha
-        if: ${{ !inputs.skipLernaVersion }}
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
       - name: Build and Test
         if: ${{ !inputs.skipLernaVersion }}
         uses: ./.github/actions/build-and-test
@@ -208,7 +207,6 @@ jobs:
 
   e2e-react-native:
     name: E2E Tests - React Native (${{ matrix.platform }}, newArch=${{ matrix.new-arch }})
-    if: ${{ false }}
     runs-on: ${{ matrix.runs-on }}
     needs: [authorize]
     timeout-minutes: 60
@@ -255,7 +253,7 @@ jobs:
     name: Publish SDK packages
     runs-on: ubuntu-latest
     environment: npm-release
-    needs: [authorize, build-and-test]
+    needs: [authorize, build-and-test, e2e, e2e-react-native]
     if: ${{ inputs.releaseType == 'release' }}
     permissions:
       id-token: write # Required for OIDC
@@ -298,12 +296,11 @@ jobs:
           node-version: ${{ matrix.node-version }}
           run-tests: ${{ inputs.skipLernaVersion }}
           run-lint: ${{ inputs.skipLernaVersion }}
-          configure-aws: 'false'
 
-      - name: Verify ref has not advanced since build and test checkout
+      - name: Verify ref has not advanced since e2e checkout
         if: ${{ !inputs.skipLernaVersion }}
         env:
-          EXPECTED_SHA: ${{ needs.build-and-test.outputs.head_sha }}
+          EXPECTED_SHA: ${{ needs.e2e.outputs.head_sha }}
           REF: ${{ inputs.branch || github.ref_name }}
         run: bash scripts/publish/check-ref-not-advanced.sh
 
@@ -358,8 +355,9 @@ jobs:
       - name: Publish SDK packages to NPM
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
         run: |
-          pnpm deploy:publish --ignore-scripts
+          pnpm deploy:publish
 
       - name: Determine analytics-browser release
         if: ${{ inputs.releaseType == 'release' }}
@@ -377,7 +375,7 @@ jobs:
     name: Publish SDK prerelease
     runs-on: ubuntu-latest
     environment: npm-release
-    needs: [authorize, build-and-test]
+    needs: [authorize, build-and-test, e2e, e2e-react-native]
     if: ${{ inputs.releaseType == 'prerelease' || inputs.releaseType == 'dry-run' }}
     permissions:
       id-token: write # Required for OIDC
@@ -427,7 +425,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           run-tests: ${{ inputs.skipLernaVersion }}
           run-lint: ${{ inputs.skipLernaVersion }}
-          configure-aws: 'false'
+          configure-aws: ${{ inputs.releaseType != 'dry-run' }}
 
       # Keep alphanumeric characters and hyphens, remove other invalid characters
       # Examples:
@@ -482,6 +480,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PREID: ${{ env.PREID }}
+          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
         run: |
           pnpm deploy:publish --ignore-scripts --tag "$PREID"
 
@@ -490,4 +489,4 @@ jobs:
         env:
           DRY_RUN: true
         run: |
-          pnpm deploy:publish:dry-run --ignore-scripts
+          pnpm deploy:publish:dry-run
