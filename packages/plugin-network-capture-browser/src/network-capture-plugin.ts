@@ -2,6 +2,7 @@
 import {
   BrowserClient,
   BrowserConfig,
+  createServerConfig,
   EnrichmentPlugin,
   NetworkRequestEvent,
   networkObserver,
@@ -9,6 +10,10 @@ import {
   NetworkTrackingOptions,
   ILogger,
   isReactNative,
+  AMPLITUDE_SERVER_URL,
+  AMPLITUDE_BATCH_SERVER_URL,
+  EU_AMPLITUDE_SERVER_URL,
+  EU_AMPLITUDE_BATCH_SERVER_URL,
 } from '@amplitude/analytics-core';
 import * as constants from './constants';
 import { Observable, Unsubscribable } from '@amplitude/analytics-core';
@@ -81,6 +86,8 @@ export const networkCapturePlugin = (options: NetworkTrackingOptions = {}): Brow
     };
   };
 
+  let browserConfig: BrowserConfig;
+
   const setup: BrowserEnrichmentPlugin['setup'] = async (config, amplitude) => {
     // Browser needs `document`; React Native uses the global fetch/XHR observer instead.
     /* istanbul ignore next */
@@ -103,10 +110,33 @@ export const networkCapturePlugin = (options: NetworkTrackingOptions = {}): Brow
 
     /* istanbul ignore next */
     logger?.log(`${name} has been successfully added.`);
+
+    browserConfig = config;
   };
 
-  /* istanbul ignore next */
   const execute: BrowserEnrichmentPlugin['execute'] = async (event) => {
+    const eventProps = event.event_properties || {};
+    const url: unknown = eventProps['[Amplitude] URL'];
+    const eventType = event.event_type;
+    const { serverUrl } = createServerConfig(
+      browserConfig.serverUrl,
+      browserConfig.serverZone,
+      browserConfig.useBatch,
+    );
+    if (
+      eventType === constants.AMPLITUDE_NETWORK_REQUEST_EVENT &&
+      typeof url === 'string' &&
+      [
+        AMPLITUDE_SERVER_URL,
+        AMPLITUDE_BATCH_SERVER_URL,
+        EU_AMPLITUDE_SERVER_URL,
+        EU_AMPLITUDE_BATCH_SERVER_URL,
+        serverUrl,
+      ].includes(url)
+    ) {
+      return null;
+    }
+    
     return event;
   };
 
