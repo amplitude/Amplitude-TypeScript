@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.0.0-beta.60](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-experiment-browser@1.0.0-beta.58...@amplitude/plugin-experiment-browser@1.0.0-beta.60) (2026-12-10)
+
+**Note:** Version bump only for package @amplitude/plugin-experiment-browser
+
+
+
+
+
 # [1.0.0-beta.59](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-experiment-browser@1.0.0-beta.58...@amplitude/plugin-experiment-browser@1.0.0-beta.59) (2026-12-09)
 
 **Note:** Version bump only for package @amplitude/plugin-experiment-browser
