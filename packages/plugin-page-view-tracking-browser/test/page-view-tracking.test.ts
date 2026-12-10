@@ -154,6 +154,39 @@ describe('pageViewTrackingPlugin', () => {
   );
 
   describe('setup', () => {
+    test.each([undefined, 'all', 'pathOnly'] as const)(
+      'disables replaceState page views while preserving pushState and popstate with %s',
+      async (trackHistoryChanges) => {
+        const amplitude = createMockBrowserClient();
+        mockWindowLocationFromURL(new URL('https://www.example.com/home'));
+        const replaceState = jest.spyOn(window.history, 'replaceState').mockImplementation(() => {
+          mockWindowLocationFromURL(new URL('https://www.example.com/replaced'));
+        });
+        const plugin = pageViewTrackingPlugin({ trackHistoryChanges });
+        await plugin.setup?.(mockConfig, amplitude);
+        try {
+          // The page-view plugin leaves other history consumers and native behavior alone.
+          expect(Object.getOwnPropertyDescriptor(window.history, 'replaceState')?.value).toBe(replaceState);
+          window.history.replaceState({ route: true }, '', '/replaced');
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(location.href).toBe('https://www.example.com/replaced');
+          expect(amplitude.track.mock.calls).toHaveLength(1);
+
+          // The disabled replacement must not advance the page-view URL baseline.
+          window.history.pushState(null, '', '/replaced');
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(amplitude.track.mock.calls).toHaveLength(2);
+
+          mockWindowLocationFromURL(new URL('https://www.example.com/home'));
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(amplitude.track.mock.calls).toHaveLength(3);
+        } finally {
+          await plugin.teardown?.();
+        }
+      },
+    );
+
     test('does not emit an initial page view without browser location', async () => {
       const originalLocation = Object.getOwnPropertyDescriptor(global, 'location');
       Object.defineProperty(global, 'location', { configurable: true, value: undefined });

@@ -14,6 +14,9 @@ import { pageViewTrackingPlugin } from '../src/page-view-tracking';
 import { Options } from '../src/typings/page-view-tracking';
 import { createMockBrowserClient } from './mock-browser-client';
 
+// Keep coverage of the implementation for the future opt-in configuration.
+jest.mock('../src/constants', () => ({ ENABLE_REPLACE_STATE_TRACKING: true }));
+
 // Exercise the native history implementation: the URL changes inside the wrapped call.
 describe('page view history tracking', () => {
   // eslint-disable-next-line @typescript-eslint/unbound-method
