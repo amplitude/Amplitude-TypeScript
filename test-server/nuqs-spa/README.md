@@ -1,6 +1,6 @@
 # nuqs SPA page-view example
 
-A React Router v6 SPA using nuqs 2 and the local workspace Browser SDK, including the SDK-413 replaceState fix. Visitors initialize a real SDK instance with their test project's API key and choose `trackHistoryChanges: 'all'` (the default) or `'pathOnly'`.
+A React Router v6 SPA using nuqs 2 and the local workspace Browser SDK. The demo explicitly enables `autocapture.pageViews.trackReplaceState` so you can compare page views from replacements and pushes. Visitors initialize a real SDK instance with their test project's API key and choose `trackHistoryChanges: 'all'` (the default) or `'pathOnly'`.
 
 ## Run
 

@@ -14,9 +14,6 @@ import { pageViewTrackingPlugin } from '../src/page-view-tracking';
 import { Options } from '../src/typings/page-view-tracking';
 import { createMockBrowserClient } from './mock-browser-client';
 
-// Keep coverage of the implementation for the future opt-in configuration.
-jest.mock('../src/constants', () => ({ ENABLE_REPLACE_STATE_TRACKING: true }));
-
 // Exercise the native history implementation: the URL changes inside the wrapped call.
 describe('page view history tracking', () => {
   // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -53,7 +50,7 @@ describe('page view history tracking', () => {
   };
   let plugins: EnrichmentPlugin[];
 
-  const install = async (options: Options = {}, apiKey = config.apiKey) => {
+  const install = async (options: Options, apiKey = config.apiKey) => {
     const client = createMockBrowserClient();
     const plugin = pageViewTrackingPlugin(options);
     plugins.push(plugin);
@@ -86,10 +83,31 @@ describe('page view history tracking', () => {
     window.history.replaceState = originalReplaceState;
   });
 
+  test.each([{}, { trackReplaceState: false }])(
+    'keeps replaceState tracking and URL comparisons independent per instance with %j',
+    async (options) => {
+      const trackOn = jest.fn(() => true);
+      const enabled = await install({ trackReplaceState: true });
+      const disabled = await install({ ...options, trackOn });
+
+      window.history.replaceState(null, '', '/settings');
+      await settle();
+      expect(locations(enabled.client)).toEqual(['http://localhost/home', 'http://localhost/settings']);
+      expect(locations(disabled.client)).toEqual(['http://localhost/home']);
+      expect(trackOn).toHaveBeenCalledTimes(1);
+
+      window.history.pushState(null, '', '/settings');
+      await settle();
+      expect(locations(enabled.client)).toEqual(['http://localhost/home', 'http://localhost/settings']);
+      expect(locations(disabled.client)).toEqual(['http://localhost/home', 'http://localhost/settings']);
+      expect(trackOn).toHaveBeenCalledTimes(2);
+    },
+  );
+
   test.each([undefined, 'all', 'pathOnly'] as const)(
     'tracks replaceState routes with %s',
     async (trackHistoryChanges) => {
-      const { client } = await install({ trackHistoryChanges });
+      const { client } = await install({ trackReplaceState: true, trackHistoryChanges });
       expect(window.history.replaceState({ route: true }, '', new URL('/settings', location.href))).toBeUndefined();
       await settle();
 
@@ -101,7 +119,7 @@ describe('page view history tracking', () => {
 
   test('ignores hydration, state-only, omitted, null, and unchanged URLs', async () => {
     const trackOn = jest.fn(() => true);
-    const { client } = await install({ trackOn });
+    const { client } = await install({ trackReplaceState: true, trackOn });
     window.history.replaceState({ idx: 0 }, '');
     window.history.replaceState({ idx: 1 }, '', null);
     window.history.replaceState({ idx: 2 }, '', '');
@@ -119,7 +137,7 @@ describe('page view history tracking', () => {
 
   test.each(['all', 'pathOnly'] as const)('filters query and hash changes with %s', async (trackHistoryChanges) => {
     window.history.replaceState(null, '', '/home?tracking=1');
-    const { client } = await install({ trackHistoryChanges });
+    const { client } = await install({ trackReplaceState: true, trackHistoryChanges });
     window.history.replaceState(null, '', '/home'); // Query cleanup is a URL change under "all".
     await settle();
     window.history.replaceState(null, '', '/home#section');
@@ -141,7 +159,7 @@ describe('page view history tracking', () => {
   test('respects trackOn and advances the URL baseline even when suppressed', async () => {
     let enabled = true;
     const trackOn = jest.fn(() => enabled);
-    const { client } = await install({ trackOn });
+    const { client } = await install({ trackReplaceState: true, trackOn });
     enabled = false;
     window.history.replaceState(null, '', '/suppressed');
     await settle();
@@ -156,14 +174,14 @@ describe('page view history tracking', () => {
   });
 
   test('does not track history changes in attribution mode', async () => {
-    const { client } = await install({ trackOn: 'attribution' });
+    const { client } = await install({ trackReplaceState: true, trackOn: 'attribution' });
     window.history.replaceState(null, '', '/settings');
     await settle();
     expect(client.track.mock.calls).toHaveLength(0);
   });
 
   test('deduplicates synchronous replace/push calls to the same URL', async () => {
-    const { client } = await install();
+    const { client } = await install({ trackReplaceState: true });
     window.history.replaceState(null, '', '/settings');
     window.history.replaceState({ idx: 1 }, '', '/settings');
     window.history.pushState(null, '', '/settings');
@@ -172,7 +190,7 @@ describe('page view history tracking', () => {
   });
 
   test('tracks synchronous redirects and subsequent Back navigation', async () => {
-    const { client } = await install();
+    const { client } = await install({ trackReplaceState: true });
     window.history.replaceState(null, '', '/redirect');
     window.history.replaceState(null, '', '/settings');
     await settle();
@@ -192,7 +210,7 @@ describe('page view history tracking', () => {
   });
 
   test('preserves native exceptions and does not track failed calls', async () => {
-    const { client } = await install();
+    const { client } = await install({ trackReplaceState: true });
     expect(() => window.history.replaceState(null, '', 'https://other.example/')).toThrow(DOMException);
     expect(() => window.history.replaceState.call({}, null, '', '/settings')).toThrow(TypeError);
     await settle();
@@ -211,7 +229,7 @@ describe('page view history tracking', () => {
         return result;
       });
       window.history[method] = wrapped;
-      const { client } = await install();
+      const { client } = await install({ trackReplaceState: true });
       const state = { route: true };
       const url = new URL('/settings', location.href);
       expect(window.history[method](state, 'title', url)).toBe(result);
@@ -223,9 +241,9 @@ describe('page view history tracking', () => {
   );
 
   test('keeps later wrappers and other instances active after teardown', async () => {
-    const first = await install();
-    const second = await install();
-    const otherProject = await install({}, 'other-project');
+    const first = await install({ trackReplaceState: true });
+    const second = await install({ trackReplaceState: true });
+    const otherProject = await install({ trackReplaceState: true }, 'other-project');
     // Simulate another history consumer installed after the SDK.
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const sdkReplaceState = window.history.replaceState;
@@ -260,7 +278,7 @@ describe('page view history tracking', () => {
   });
 
   test('allows an already pending page view to finish after teardown', async () => {
-    const { client, plugin } = await install();
+    const { client, plugin } = await install({ trackReplaceState: true });
     let finishCampaign: (value: Awaited<ReturnType<CampaignParser['parse']>>) => void = () => undefined;
     jest.spyOn(CampaignParser.prototype, 'parse').mockReturnValueOnce(
       new Promise((resolve) => {
