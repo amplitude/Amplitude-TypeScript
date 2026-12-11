@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [2.2.44-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-web-attribution-browser@2.2.41...@amplitude/plugin-web-attribution-browser@2.2.44-prereleasedelete-me.0) (2026-12-11)
+
+**Note:** Version bump only for package @amplitude/plugin-web-attribution-browser
+
+
+
+
+
 ## [2.2.43](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-web-attribution-browser@2.2.41...@amplitude/plugin-web-attribution-browser@2.2.43) (2026-12-10)
 
 **Note:** Version bump only for package @amplitude/plugin-web-attribution-browser

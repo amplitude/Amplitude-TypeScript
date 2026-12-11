@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [2.13.3-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-view-tracking-browser@2.13.0...@amplitude/plugin-page-view-tracking-browser@2.13.3-prereleasedelete-me.0) (2026-12-11)
+
+
+### Bug Fixes
+
+* **browser:** temporarily disable replaceState page views ([#2247](https://github.com/amplitude/Amplitude-TypeScript/issues/2247)) ([ac637e4](https://github.com/amplitude/Amplitude-TypeScript/commit/ac637e47aa39e9765e5cb8d1a5dfbfe7babdc400))
+
+
+
+
+
 ## [2.13.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-view-tracking-browser@2.13.0...@amplitude/plugin-page-view-tracking-browser@2.13.2) (2026-12-10)
 
 

@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.5.23-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-react-native@0.5.20...@amplitude/plugin-session-replay-react-native@0.5.23-prereleasedelete-me.0) (2026-12-11)
+
+**Note:** Version bump only for package @amplitude/plugin-session-replay-react-native
+
+
+
+
+
 ## [0.5.22](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-react-native@0.5.20...@amplitude/plugin-session-replay-react-native@0.5.22) (2026-12-10)
 
 **Note:** Version bump only for package @amplitude/plugin-session-replay-react-native
