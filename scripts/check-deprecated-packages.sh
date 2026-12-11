@@ -7,6 +7,9 @@
 
 set -e
 
+BASE_REVISION="${1:-origin/${GITHUB_BASE_REF:-main}}"
+git rev-parse --verify "$BASE_REVISION^{commit}" >/dev/null
+
 DEPRECATED_PACKAGES=("@amplitude/analytics-types" "@amplitude/analytics-client-common" "@amplitude/analytics-remote-config")
 DEPRECATED_PACKAGE_DIRS=("packages/analytics-types")
 FAILED=0
@@ -16,7 +19,7 @@ echo "Checking for new usage of deprecated packages..."
 # Check for code changes in deprecated package directories
 echo "Checking for code changes in deprecated packages..."
 for DIR in "${DEPRECATED_PACKAGE_DIRS[@]}"; do
-  CHANGED_IN_DIR=$(git diff --name-only origin/${GITHUB_BASE_REF:-main}...HEAD | grep "^$DIR/" || true)
+  CHANGED_IN_DIR=$(git diff --name-only "$BASE_REVISION"...HEAD | grep "^$DIR/" || true)
   
   if [ -n "$CHANGED_IN_DIR" ]; then
     echo "❌ ERROR: Code changes detected in deprecated package '$DIR'"
@@ -28,7 +31,7 @@ for DIR in "${DEPRECATED_PACKAGE_DIRS[@]}"; do
 done
 
 # Get the list of changed package.json files
-CHANGED_FILES=$(git diff --name-only origin/${GITHUB_BASE_REF:-main}...HEAD | grep 'package.json$' || true)
+CHANGED_FILES=$(git diff --name-only "$BASE_REVISION"...HEAD | grep 'package.json$' || true)
 
 if [ -z "$CHANGED_FILES" ]; then
   echo "✓ No package.json files changed"
@@ -51,7 +54,7 @@ for FILE in $CHANGED_FILES; do
     CURRENT_HAS=$(grep -c "\"$PACKAGE\"" "$FILE" || true)
     
     # Check if the package was present in the base branch
-    BASE_HAS=$(git show origin/${GITHUB_BASE_REF:-main}:"$FILE" 2>/dev/null | grep -c "\"$PACKAGE\"" || true)
+    BASE_HAS=$(git show "$BASE_REVISION:$FILE" 2>/dev/null | grep -c "\"$PACKAGE\"" || true)
     
     # If it's newly added (present now but not before)
     if [ "$CURRENT_HAS" -gt 0 ] && [ "$BASE_HAS" -eq 0 ]; then
