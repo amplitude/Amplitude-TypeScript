@@ -65,7 +65,7 @@ function App() {
           fileDownloads: false,
           formInteractions: false,
           sessions: false,
-          pageViews: { trackHistoryChanges: mode },
+          pageViews: { trackHistoryChanges: mode, trackReplaceState: true },
         },
       }).promise;
       setStatus('ready');
