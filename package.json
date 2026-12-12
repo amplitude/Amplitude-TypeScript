@@ -34,6 +34,7 @@
     "postinstall": "husky install",
     "proxy": "node example-proxy/amplitude-proxy-server.js",
     "proxy:dev": "nodemon example-proxy/amplitude-proxy-server.js",
+    "release": "sh ./scripts/publish/create-release-pr.sh",
     "start": "vite preview --clearScreen=false",
     "test": "lerna run test --stream",
     "test:nx-cache": "nx run-many --target=test --all",
