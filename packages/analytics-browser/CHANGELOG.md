@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.55.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-browser@2.52.0...@amplitude/analytics-browser@2.55.0) (2026-12-12)
+
+
+### Bug Fixes
+
+* **browser:** log engaged time tracking plugin installation ([#2240](https://github.com/amplitude/Amplitude-TypeScript/issues/2240)) ([f923c7c](https://github.com/amplitude/Amplitude-TypeScript/commit/f923c7ce8d59b9b618eec79c21bd4c9501a8ce2b))
+
+
+### Features
+
+* **plugin-autocapture-browser:** add click cell properties to Element Clicked ([#2211](https://github.com/amplitude/Amplitude-TypeScript/issues/2211)) ([d2b9592](https://github.com/amplitude/Amplitude-TypeScript/commit/d2b9592e3275db1d8d8766cd83042664f19a641e))
+
+
+
+
+
 # [2.54.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-browser@2.52.0...@amplitude/analytics-browser@2.54.0) (2026-12-10)
 
 

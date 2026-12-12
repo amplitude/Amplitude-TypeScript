@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [0.1.0-beta.8](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/segment-session-replay-plugin-react-native@0.1.0-beta.6...@amplitude/segment-session-replay-plugin-react-native@0.1.0-beta.8) (2026-12-12)
+
+**Note:** Version bump only for package @amplitude/segment-session-replay-plugin-react-native
+
+
+
+
+
 # [0.1.0-beta.7](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/segment-session-replay-plugin-react-native@0.1.0-beta.6...@amplitude/segment-session-replay-plugin-react-native@0.1.0-beta.7) (2026-12-10)
 
 **Note:** Version bump only for package @amplitude/segment-session-replay-plugin-react-native
