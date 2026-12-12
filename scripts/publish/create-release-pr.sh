@@ -9,7 +9,8 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
-git fetch --tags origin main:refs/remotes/origin/main
+# Use the local release tags to calculate versions.
+git fetch --no-tags --no-prune-tags origin refs/heads/main:refs/remotes/origin/main
 branch="release/$(date -u +%Y%m%d)-$(node -p 'require("node:crypto").randomUUID()')"
 git switch --no-track -c "$branch" origin/main
 
