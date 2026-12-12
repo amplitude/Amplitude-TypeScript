@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
-## [0.0.68-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/segment-session-replay-plugin@0.0.65...@amplitude/segment-session-replay-plugin@0.0.68-prereleasedelete-me.0) (2026-12-11)
+## [0.0.68](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/segment-session-replay-plugin@0.0.65...@amplitude/segment-session-replay-plugin@0.0.68) (2026-12-12)
 
 **Note:** Version bump only for package @amplitude/segment-session-replay-plugin
 

@@ -1,1 +1,1 @@
-export const VERSION = '0.5.23-prereleasedelete-me.0';
+export const VERSION = '0.5.23';

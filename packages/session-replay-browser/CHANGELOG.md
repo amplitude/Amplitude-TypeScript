@@ -3,9 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
-## [1.55.5-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.2...@amplitude/session-replay-browser@1.55.5-prereleasedelete-me.0) (2026-12-11)
+## [1.55.5](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.2...@amplitude/session-replay-browser@1.55.5) (2026-12-12)
 
-**Note:** Version bump only for package @amplitude/session-replay-browser
+
+### Bug Fixes
+
+* **session-replay-browser:** respect the shared keepalive budget so uploads aren't dropped ([#2226](https://github.com/amplitude/Amplitude-TypeScript/issues/2226)) ([6a1805c](https://github.com/amplitude/Amplitude-TypeScript/commit/6a1805c49be0ce0b354d76fd3081526e78542c3e))
 
 
 

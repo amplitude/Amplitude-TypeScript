@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
-## [1.11.9-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-network-capture-browser@1.11.6...@amplitude/plugin-network-capture-browser@1.11.9-prereleasedelete-me.0) (2026-12-11)
+## [1.11.9](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-network-capture-browser@1.11.6...@amplitude/plugin-network-capture-browser@1.11.9) (2026-12-12)
 
 **Note:** Version bump only for package @amplitude/plugin-network-capture-browser
 

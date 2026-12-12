@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
-## [2.13.3-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-view-tracking-browser@2.13.0...@amplitude/plugin-page-view-tracking-browser@2.13.3-prereleasedelete-me.0) (2026-12-11)
+## [2.13.3](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-view-tracking-browser@2.13.0...@amplitude/plugin-page-view-tracking-browser@2.13.3) (2026-12-12)
 
 
 ### Bug Fixes

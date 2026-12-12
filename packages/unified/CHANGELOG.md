@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
-## [1.3.5-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.3.2...@amplitude/unified@1.3.5-prereleasedelete-me.0) (2026-12-11)
+## [1.3.5](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.3.2...@amplitude/unified@1.3.5) (2026-12-12)
 
 **Note:** Version bump only for package @amplitude/unified
 

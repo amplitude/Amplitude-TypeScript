@@ -717,6 +717,54 @@ describe('SessionReplayTrackDestination', () => {
       const options = (fetch as jest.Mock).mock.calls[0][1] as RequestInit;
       expect(options.keepalive).toBe(false);
     });
+
+    const mediumContext = (): SessionReplayDestinationContext => ({
+      // ~40 KB: fits the 64 KB keepalive budget alone, but two of them in flight do not.
+      events: ['x'.repeat(40 * 1024)],
+      sessionId: 123,
+      apiKey,
+      attempts: 0,
+      timeout: 0,
+      flushMaxRetries: 1,
+      deviceId: '1a2b3c',
+      sampleRate: 1,
+      serverZone: ServerZone.US,
+      type: 'replay',
+      onComplete: mockOnComplete,
+    });
+
+    test('does not use keepalive when another keepalive upload already holds the budget', async () => {
+      const trackDestination = new SessionReplayTrackDestination({ loggerProvider: mockLoggerProvider });
+      let resolveFirst!: (res: { status: number }) => void;
+      (global.fetch as jest.Mock)
+        .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+        .mockImplementationOnce(() => Promise.resolve({ status: 200 }));
+
+      const first = trackDestination.send(mediumContext());
+      // Let the first send reach fetch() before starting the second one.
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await trackDestination.send(mediumContext());
+      resolveFirst({ status: 200 });
+      await first;
+
+      const calls = (fetch as jest.Mock).mock.calls as [string, RequestInit][];
+      expect(calls.map(([, options]) => options.keepalive)).toEqual([true, false]);
+    });
+
+    test('resends without keepalive when the browser rejects the keepalive request', async () => {
+      const trackDestination = new SessionReplayTrackDestination({ loggerProvider: mockLoggerProvider });
+      const handleSuccess = jest.spyOn(trackDestination, 'handleSuccessResponse');
+      (global.fetch as jest.Mock)
+        .mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch')))
+        .mockImplementationOnce(() => Promise.resolve({ status: 200 }));
+
+      await trackDestination.send(mediumContext());
+
+      const calls = (fetch as jest.Mock).mock.calls as [string, RequestInit][];
+      expect(calls.map(([, options]) => options.keepalive)).toEqual([true, false]);
+      expect(handleSuccess).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('gzip compression', () => {

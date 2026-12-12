@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
-# [1.34.0-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-autocapture-browser@1.31.8...@amplitude/plugin-autocapture-browser@1.34.0-prereleasedelete-me.0) (2026-12-11)
+# [1.34.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-autocapture-browser@1.31.8...@amplitude/plugin-autocapture-browser@1.34.0) (2026-12-12)
 
 
 ### Features

@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
-# [2.68.0-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.65.0...@amplitude/analytics-core@2.68.0-prereleasedelete-me.0) (2026-12-11)
+# [2.68.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.65.0...@amplitude/analytics-core@2.68.0) (2026-12-12)
 
 
 ### Bug Fixes

@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
-## [1.1.3-prereleasedelete-me.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-engaged-time-tracking-browser@1.1.0...@amplitude/plugin-engaged-time-tracking-browser@1.1.3-prereleasedelete-me.0) (2026-12-11)
+## [1.1.3](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-engaged-time-tracking-browser@1.1.0...@amplitude/plugin-engaged-time-tracking-browser@1.1.3) (2026-12-12)
 
 **Note:** Version bump only for package @amplitude/plugin-engaged-time-tracking-browser
 

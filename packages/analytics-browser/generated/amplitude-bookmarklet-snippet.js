@@ -51,10 +51,10 @@
     s.parentNode.insertBefore(autoTrackingPluginScript, s);
     var as = document.createElement('script');
     as.type = 'text/javascript';
-    as.integrity = 'sha384-t79z6pr3yJIwzx/tNLxMvWDTMZRkmNw7jJTajsPDbDvn0T9esyfyvG0uWddXLyeP';
+    as.integrity = 'sha384-BQjEi5WurCnbK7SqjchZMOlIN4cNfu/5KFpuvk7aUmsLwsh/qfeAGR6/9jnk/LxD';
     as.crossOrigin = 'anonymous';
     as.async = false;
-    as.src = 'https://cdn.amplitude.com/libs/analytics-browser-2.55.0-prereleasedelete-me.0-min.js.gz';
+    as.src = 'https://cdn.amplitude.com/libs/analytics-browser-2.55.0-min.js.gz';
     as.onload = function () {
       if (!window.amplitude.runQueuedFunctions) {
         console.log('[Amplitude] Error: could not load SDK');
