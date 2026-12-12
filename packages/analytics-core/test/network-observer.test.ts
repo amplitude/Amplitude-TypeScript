@@ -79,6 +79,15 @@ describe('NetworkObserver', () => {
     events.push(event);
   };
 
+  it('preserves the fetch polyfill marker when observing requests', () => {
+    Object.assign(originalFetchMock, { polyfill: true });
+
+    networkObserver.subscribe(new NetworkEventCallback(callback));
+
+    expect(globalScope.fetch).not.toBe(originalFetchMock);
+    expect(globalScope.fetch).toHaveProperty('polyfill', true);
+  });
+
   describe('successful requests', () => {
     it('should track successful fetch requests with headers', async () => {
       // Create a simple mock response

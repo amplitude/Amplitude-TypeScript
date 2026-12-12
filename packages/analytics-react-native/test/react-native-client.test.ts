@@ -884,6 +884,98 @@ describe('react-native-client', () => {
     });
   });
 
+  describe('upload compression', () => {
+    const customServerUrl = 'https://analytics.example.com/upload';
+    const defaultServerUrl = 'https://api2.amplitude.com/2/httpapi';
+    const value = '購入 🛒';
+    const originalFetch = global.fetch;
+    const originalXhr = global.XMLHttpRequest;
+    const originalPlatform = Platform.OS;
+    let client: AmplitudeReactNative;
+
+    class NativeXhrMock {
+      setTrackingName() {
+        return this;
+      }
+    }
+
+    class ReplacementXhr extends NativeXhrMock {
+      send = jest.fn();
+    }
+
+    beforeEach(() => {
+      client = new AmplitudeReactNative();
+      global.XMLHttpRequest = NativeXhrMock as unknown as typeof XMLHttpRequest;
+      jest.spyOn(core.DiagnosticsClient.prototype, 'initializeFlushInterval').mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      client.shutdown();
+      global.fetch = originalFetch;
+      global.XMLHttpRequest = originalXhr;
+      Platform.OS = originalPlatform;
+    });
+
+    test.each([
+      ['iOS default endpoint', 'ios', defaultServerUrl, undefined, true, true, NativeXhrMock],
+      ['Android default endpoint', 'android', defaultServerUrl, undefined, true, true, NativeXhrMock],
+      ['custom endpoint by default', 'ios', customServerUrl, undefined, true, false, NativeXhrMock],
+      ['custom endpoint with opt-in', 'ios', customServerUrl, true, true, true, NativeXhrMock],
+      ['React Native Web', 'web', defaultServerUrl, undefined, true, false, NativeXhrMock],
+      ['replacement fetch', 'ios', defaultServerUrl, undefined, false, false, NativeXhrMock],
+      ['replacement XHR', 'ios', defaultServerUrl, undefined, true, false, ReplacementXhr],
+    ] as const)('uses the expected encoding for %s', async (_, platform, serverUrl, optIn, polyfill, gzip, xhr) => {
+      Platform.OS = platform;
+      global.XMLHttpRequest = xhr as unknown as typeof XMLHttpRequest;
+      const fetchMock = jest.fn().mockResolvedValue({ status: 200, text: async () => '{"code":200}' });
+      global.fetch = Object.assign(fetchMock, { polyfill }) as typeof fetch;
+      await client.init(API_KEY, undefined, {
+        ...attributionConfig,
+        flushIntervalMillis: 0,
+        serverUrl: serverUrl === defaultServerUrl ? undefined : serverUrl,
+        enableRequestBodyCompression: optIn,
+      }).promise;
+
+      const result = await client.track('upload compression test', { value }).promise;
+
+      expect(result).toMatchObject({ code: 200 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(serverUrl, {
+        method: 'POST',
+        headers: {
+          Accept: '*/*',
+          'Content-Type': 'application/json',
+          ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
+        },
+        body: expect.stringContaining(JSON.stringify(value)),
+      });
+    });
+
+    test('retries the same JSON without gzip after an unsupported media type response', async () => {
+      Platform.OS = 'ios';
+      const fetchMock = jest
+        .fn<Promise<Response>, [string, RequestInit]>()
+        .mockResolvedValueOnce({ status: 415, text: async () => '{"error":"Unsupported encoding"}' } as Response)
+        .mockResolvedValueOnce({ status: 200, text: async () => '{"code":200}' } as Response);
+      global.fetch = Object.assign(fetchMock, { polyfill: true }) as typeof fetch;
+      await client.init(API_KEY, undefined, {
+        ...attributionConfig,
+        flushIntervalMillis: 0,
+        serverUrl: customServerUrl,
+        enableRequestBodyCompression: true,
+      }).promise;
+
+      const result = await client.track('upload compression test', { value }).promise;
+
+      expect(result).toMatchObject({ code: 200 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const [[, compressedRequest], [, plainRequest]] = fetchMock.mock.calls;
+      expect(compressedRequest.headers).toMatchObject({ 'Content-Encoding': 'gzip' });
+      expect(plainRequest.headers).not.toHaveProperty('Content-Encoding');
+      expect(plainRequest.body).toBe(compressedRequest.body);
+    });
+  });
+
   describe('identify', () => {
     test('should track identify', async () => {
       const send = jest.fn().mockReturnValueOnce({
