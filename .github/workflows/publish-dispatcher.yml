@@ -131,37 +131,11 @@ jobs:
       - name: Verify packages exist on npm
         run: pnpm deploy:publish:check-packages
 
-  build-and-test:
-    name: Build and Test
-    runs-on: ubuntu-latest
-    needs: [authorize]
-
-    steps:
-      - name: Skip build and test for recovery publish
-        if: ${{ inputs.skipLernaVersion }}
-        run: echo "Skipping build and test because skipLernaVersion is true"
-
-      - name: Check out git repository
-        if: ${{ !inputs.skipLernaVersion }}
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-        with:
-          repository: amplitude/Amplitude-TypeScript
-          fetch-depth: 0
-          ref: ${{ inputs.branch || github.ref_name }}
-
-      - name: Build and Test
-        if: ${{ !inputs.skipLernaVersion }}
-        uses: ./.github/actions/build-and-test
-        with:
-          node-version: 24.x
-          configure-git: 'false'
-          configure-aws: 'false'
-
   deploy:
     name: Publish SDK packages
     runs-on: ubuntu-latest
     environment: amplitude-typescript-publish
-    needs: [authorize, build-and-test]
+    needs: authorize
     if: ${{ inputs.releaseType == 'release' }}
     permissions:
       id-token: write # Required for OIDC
@@ -197,15 +171,46 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.branch || github.ref_name }}
 
-      # Normal releases already ran unit tests/lint in the build-and-test job.
-      # Recovery publishes (skipLernaVersion) skip that job, so run them here.
-      - name: ${{ inputs.skipLernaVersion && 'Build and Test' || 'Build' }}
-        uses: ./.github/actions/build-and-test
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
-          run-tests: ${{ inputs.skipLernaVersion }}
-          run-lint: ${{ inputs.skipLernaVersion }}
-          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'pnpm'
+
+      - name: Install project dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Test packages
+        run: pnpm test
+
+      - name: Lint packages
+        run: pnpm lint
+
+      - name: Configure Git user
+        run: |
+          git config --global user.name amplitude-sdk-dev
+          git config --global user.email 249154226+amplitude-sdk-dev@users.noreply.github.com
+
+      - name: Check AWS role ARN is configured
+        if: ${{ env.AWS_ROLE_ARN == '' }}
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          echo "::error::Set the AWS_ROLE_ARN secret when AWS credential setup is enabled."
+          exit 1
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-west-2
 
       # Mint a short-lived, contents-only GitHub App installation token after install/build
       # so dependency and build scripts cannot read it. The app is on the branch ruleset
@@ -264,23 +269,11 @@ jobs:
         run: |
           pnpm deploy:publish
 
-      - name: Determine analytics-browser release
-        if: ${{ inputs.releaseType == 'release' }}
-        id: linear-version
-        run: |
-          version=$(node -p "require('./packages/analytics-browser/package.json').version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          if git diff --name-only HEAD~1 HEAD -- packages/analytics-browser/package.json | grep -q .; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          fi
-
   prerelease:
     name: Publish SDK prerelease
     runs-on: ubuntu-latest
     environment: amplitude-typescript-publish
-    needs: [authorize, build-and-test]
+    needs: authorize
     if: ${{ inputs.releaseType == 'prerelease' || inputs.releaseType == 'dry-run' }}
     permissions:
       id-token: write # Required for OIDC
@@ -323,16 +316,47 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Normal releases already ran unit tests/lint in the build-and-test job.
-      # Recovery publishes (skipLernaVersion) skip that job, so run them here.
-      - name: ${{ inputs.skipLernaVersion && 'Build and Test' || 'Build' }}
-        uses: ./.github/actions/build-and-test
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
-          run-tests: ${{ inputs.skipLernaVersion }}
-          run-lint: ${{ inputs.skipLernaVersion }}
-          configure-aws: ${{ inputs.releaseType != 'dry-run' }}
-          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'pnpm'
+
+      - name: Install project dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Test packages
+        run: pnpm test
+
+      - name: Lint packages
+        run: pnpm lint
+
+      - name: Configure Git user
+        run: |
+          git config --global user.name amplitude-sdk-dev
+          git config --global user.email 249154226+amplitude-sdk-dev@users.noreply.github.com
+
+      - name: Check AWS role ARN is configured
+        if: ${{ inputs.releaseType == 'prerelease' && env.AWS_ROLE_ARN == '' }}
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          echo "::error::Set the AWS_ROLE_ARN secret when AWS credential setup is enabled."
+          exit 1
+
+      - name: Configure AWS credentials
+        if: ${{ inputs.releaseType == 'prerelease' }}
+        uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-west-2
 
       # Keep alphanumeric characters and hyphens, remove other invalid characters
       # Examples:

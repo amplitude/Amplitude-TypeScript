@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:;"
+    />
+    <link rel="icon" type="image/svg+xml" href="/amplitude.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CSP Blocked Amplitude Test</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 720px;
+        margin: 20px auto;
+        padding: 0 16px;
+      }
+      h1 {
+        font-size: 1.25rem;
+      }
+      button {
+        padding: 8px 16px;
+        margin: 8px 8px 8px 0;
+        cursor: pointer;
+      }
+      .log {
+        margin-top: 16px;
+        padding: 12px;
+        border-radius: 6px;
+        background: #f5f5f5;
+        font-family: monospace;
+        font-size: 0.85rem;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>CSP Blocked Amplitude Test</h1>
+    <p>
+      This page sets a <code>Content-Security-Policy</code> with
+      <code>connect-src 'self' ws: wss:</code>, which blocks network requests to Amplitude
+      endpoints while still allowing the local Vite dev server.
+    </p>
+
+    <div>
+      <button id="trackBtn">Track Event</button>
+      <button id="flushBtn">Flush</button>
+    </div>
+
+    <div id="log" class="log">Initializing Amplitude and tracking initial event...</div>
+
+    <script type="module">
+      import * as amplitude from '@amplitude/analytics-browser';
+
+      window.amplitude = amplitude;
+
+      const logEl = document.getElementById('log');
+      const entries = [];
+
+      function appendLog(message) {
+        const line = `[${new Date().toISOString()}] ${message}`;
+        entries.push(line);
+        logEl.textContent = entries.join('\n');
+      }
+
+      document.addEventListener('securitypolicyviolation', (event) => {
+        appendLog(
+          `CSP violation: directive=${event.violatedDirective} blockedURI=${event.blockedURI}`
+        );
+      });
+
+      const apiKey = import.meta.env.VITE_AMPLITUDE_API_KEY || 'test-api-key';
+      const userId = import.meta.env.VITE_AMPLITUDE_USER_ID || 'csp-blocked-test-user';
+
+      amplitude.init(apiKey, userId, {
+        logLevel: amplitude.Types.LogLevel.Debug,
+        flushQueueSize: 1,
+      });
+      appendLog('Amplitude initialized.');
+
+      function trackTestEvent(source) {
+        appendLog(`Tracking event (source=${source})...`);
+        amplitude
+          .track('CSP Blocked Test Event', {
+            source,
+            timestamp: new Date().toISOString(),
+          })
+          .promise.then((result) => {
+            appendLog(`Track resolved: code=${result.code} message=${result.message}`);
+          })
+          .catch((error) => {
+            appendLog(`Track rejected: ${error?.message || error}`);
+          });
+      }
+
+      document.getElementById('trackBtn').addEventListener('click', () => {
+        trackTestEvent('button');
+      });
+
+      document.getElementById('flushBtn').addEventListener('click', () => {
+        appendLog('Flushing...');
+        amplitude
+          .flush()
+          .promise.then((result) => {
+            appendLog(`Flush resolved: code=${result.code} message=${result.message}`);
+          })
+          .catch((error) => {
+            appendLog(`Flush rejected: ${error?.message || error}`);
+          });
+      });
+
+      trackTestEvent('page-load');
+    </script>
+  </body>
+</html>
