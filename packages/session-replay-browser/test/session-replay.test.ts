@@ -7189,4 +7189,165 @@ describe('SessionReplay', () => {
       });
     });
   });
+
+  describe('pre-recording', () => {
+    const targetingConfig = {
+      key: 'sr_targeting_config',
+      variants: { on: { key: 'on' }, off: { key: 'off' } },
+      segments: [],
+    };
+    type PreRecordingInternals = {
+      getSendDecision: (id: string | number) => string;
+      recordFunction: unknown;
+      asyncSetSessionId: (sessionId: number, deviceId: string) => Promise<void>;
+    };
+    const internals = () => sessionReplay as unknown as PreRecordingInternals;
+
+    // Starts unmatched, with a targeting config and pre-recording on.
+    const setup = async (extra: Partial<SessionReplayOptions> = {}) => {
+      const createEventsManagerSpy = jest.spyOn(SessionReplayEventsManager, 'createEventsManager');
+      await sessionReplay.init(apiKey, {
+        ...mockOptions,
+        preRecording: { enabled: true, maxBufferBytes: 5000 },
+        ...extra,
+      }).promise;
+      // Let the recording started by init() settle before switching to the unmatched state.
+      await jest.runOnlyPendingTimersAsync();
+      if (!sessionReplay.config) throw new Error('init');
+      sessionReplay.config.targetingConfig = targetingConfig;
+      sessionReplay.sessionTargetingMatch = false;
+      sessionReplay.sessionStartTime = undefined;
+      const replayArgs = createEventsManagerSpy.mock.calls.find(([args]) => args.type === 'replay')?.[0];
+      if (!replayArgs) throw new Error('no replay events manager');
+      mockRecordFunction.mockClear();
+      return replayArgs;
+    };
+
+    test('copies the local option into the config', () => {
+      const config = new SessionReplayLocalConfig(apiKey, { ...mockOptions, preRecording: { enabled: true } });
+      expect(config.preRecording).toEqual({ enabled: true });
+    });
+
+    test('passes the buffer cap to the replay events manager', async () => {
+      const replayArgs = await setup();
+      expect(replayArgs.preRecordMaxBufferBytes).toBe(5000);
+    });
+
+    test('buffers the current session until it matches', async () => {
+      await setup();
+      expect(internals().getSendDecision(123)).toBe('buffer');
+      expect(internals().getSendDecision(999)).toBe('send');
+      sessionReplay.sessionTargetingMatch = true;
+      expect(internals().getSendDecision(123)).toBe('send');
+    });
+
+    test('does not buffer when the option is off', async () => {
+      await setup({ preRecording: { enabled: false } });
+      expect(internals().getSendDecision(123)).toBe('send');
+    });
+
+    test('records an unmatched session locally, without interaction hooks or starting the min-duration clock', async () => {
+      mockRemoteConfig = {
+        sr_sampling_config: samplingConfig,
+        sr_privacy_config: {},
+        sr_interaction_config: { enabled: true },
+      };
+      await setup();
+      await sessionReplay.recordEvents();
+      expect(mockRecordFunction).toHaveBeenCalledTimes(1);
+      expect(mockRecordFunction.mock.calls[0][0].hooks).toStrictEqual({});
+      expect(mockLoggerProvider.log).toHaveBeenCalledWith(
+        'Pre-recording session 123 until it matches targeting conditions.',
+      );
+      expect(sessionReplay.sessionStartTime).toBeUndefined();
+    });
+
+    test('does not pre-record an opted-out session', async () => {
+      await setup();
+      if (!sessionReplay.config) throw new Error('init');
+      sessionReplay.config.optOut = true;
+      await sessionReplay.recordEvents();
+      expect(mockRecordFunction).not.toHaveBeenCalled();
+    });
+
+    test('does not pre-record when recording is stopped or capture is disabled', async () => {
+      await setup();
+      (sessionReplay as any).recordingEnabled = false;
+      await sessionReplay.recordEvents();
+      (sessionReplay as any).recordingEnabled = true;
+      if (!sessionReplay.config) throw new Error('init');
+      sessionReplay.config.captureEnabled = false;
+      await sessionReplay.recordEvents();
+      expect(mockRecordFunction).not.toHaveBeenCalled();
+    });
+
+    test('does not pre-record without a current session', async () => {
+      await setup();
+      sessionReplay.identifiers = undefined;
+      expect((sessionReplay as any).canPreRecord()).toBe(false);
+    });
+
+    test('ignores a snapshot request before rrweb has loaded', async () => {
+      const replayArgs = await setup();
+      internals().recordFunction = null;
+      expect(() => replayArgs.onPreRecordCheckout?.()).not.toThrow();
+    });
+
+    test('takes a full snapshot when the events manager asks for one, only while pre-recording', async () => {
+      const replayArgs = await setup();
+      internals().recordFunction = mockRecordFunction;
+      const { takeFullSnapshot } = mockRecordFunction as unknown as { takeFullSnapshot: jest.Mock };
+      replayArgs.onPreRecordCheckout?.();
+      expect(takeFullSnapshot).toHaveBeenCalledWith(true);
+
+      takeFullSnapshot.mockClear();
+      sessionReplay.sessionTargetingMatch = true;
+      replayArgs.onPreRecordCheckout?.();
+      expect(takeFullSnapshot).not.toHaveBeenCalled();
+    });
+
+    test('stops pre-recording the session when the events manager gives up', async () => {
+      const replayArgs = await setup();
+      const stopSpy = jest.spyOn(sessionReplay, 'stopRecordingEvents');
+      replayArgs.onPreRecordAbandon?.();
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+
+      await sessionReplay.recordEvents();
+      expect(mockRecordFunction).not.toHaveBeenCalled();
+    });
+
+    test('gives up without a current session id', async () => {
+      const replayArgs = await setup();
+      sessionReplay.identifiers = undefined;
+      const stopSpy = jest.spyOn(sessionReplay, 'stopRecordingEvents');
+      replayArgs.onPreRecordAbandon?.();
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('ignores a give-up after the session has matched', async () => {
+      const replayArgs = await setup();
+      sessionReplay.sessionTargetingMatch = true;
+      const stopSpy = jest.spyOn(sessionReplay, 'stopRecordingEvents');
+      replayArgs.onPreRecordAbandon?.();
+      expect(stopSpy).not.toHaveBeenCalled();
+    });
+
+    test('restarts recording when the session matches', async () => {
+      await setup();
+      sessionReplay.recordCancelCallback = jest.fn();
+      jest.spyOn(targetingManager, 'evaluateTargetingAndStore').mockResolvedValue(true);
+      const recordEventsSpy = jest.spyOn(sessionReplay, 'recordEvents');
+      await sessionReplay.evaluateTargetingAndCapture({});
+      expect(sessionReplay.sessionTargetingMatch).toBe(true);
+      expect(recordEventsSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('drops a session that ends without matching', async () => {
+      await setup();
+      if (!sessionReplay.eventsManager) throw new Error('init');
+      sessionReplay.eventsManager.sendCurrentSequenceEvents = jest.fn();
+      await internals().asyncSetSessionId(456, '9l8m7n');
+      expect(internals().getSendDecision(123)).toBe('drop');
+    });
+  });
 });

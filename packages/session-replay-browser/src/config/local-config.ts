@@ -15,6 +15,7 @@ import { SessionReplayOptions, StoreType } from '../typings/session-replay';
 import {
   SessionReplayLocalConfig as ISessionReplayLocalConfig,
   CrossOriginIframesConfig,
+  PreRecordingConfig,
   FlushIntervalConfig,
   InteractionConfig,
   PrivacyConfig,
@@ -59,6 +60,7 @@ export class SessionReplayLocalConfig extends Config implements ISessionReplayLo
   captureAdoptedStyleSheets?: boolean;
   crossOriginIframes?: CrossOriginIframesConfig;
   fullSnapshotIntervalMs?: number;
+  preRecording?: PreRecordingConfig;
   flushIntervalConfig?: FlushIntervalConfig;
   eagerFullSnapshotSend?: boolean;
   captureFullSnapshotOnFocus?: boolean;
@@ -99,6 +101,9 @@ export class SessionReplayLocalConfig extends Config implements ISessionReplayLo
     this.captureDocumentTitle = options.captureDocumentTitle ?? false;
     if (options.fullSnapshotIntervalMs !== undefined) {
       this.fullSnapshotIntervalMs = options.fullSnapshotIntervalMs;
+    }
+    if (options.preRecording !== undefined) {
+      this.preRecording = options.preRecording;
     }
     if (options.eagerFullSnapshotSend !== undefined) {
       this.eagerFullSnapshotSend = options.eagerFullSnapshotSend;
