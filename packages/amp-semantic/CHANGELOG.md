@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.5.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/amp-semantic@0.5.1...@amplitude/amp-semantic@0.5.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* dummy update for 6 NPM packages ([#2260](https://github.com/amplitude/Amplitude-TypeScript/issues/2260)) ([7abb937](https://github.com/amplitude/Amplitude-TypeScript/commit/7abb937ac913eb65f9c8646a2e86133208193f92))
+
+
+
+
+
 ## [0.5.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/amp-semantic@0.5.0...@amplitude/amp-semantic@0.5.1) (2026-11-25)
 
 **Note:** Version bump only for package @amplitude/amp-semantic

@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.2.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/babel-plugin-autocapture-transformer@0.2.0...@amplitude/babel-plugin-autocapture-transformer@0.2.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* dummy update for 6 NPM packages ([#2260](https://github.com/amplitude/Amplitude-TypeScript/issues/2260)) ([7abb937](https://github.com/amplitude/Amplitude-TypeScript/commit/7abb937ac913eb65f9c8646a2e86133208193f92))
+
+
+
+
+
 # [0.2.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/babel-plugin-autocapture-transformer@0.1.2...@amplitude/babel-plugin-autocapture-transformer@0.2.0) (2026-11-23)
 
 
