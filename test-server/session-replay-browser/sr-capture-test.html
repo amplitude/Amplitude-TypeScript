@@ -50,6 +50,9 @@
       const captureFullSnapshotOnFocus = parseBool(params.get('captureFullSnapshotOnFocus'));
       const maxPersistedEventsSizeBytes = parseByteSize(params.get('maxPersistedEventsSizeBytes'));
       const maxSingleEventSizeBytes = parseByteSize(params.get('maxSingleEventSizeBytes'));
+      // Pre-recording for targeted replay capture.
+      const preRecording = parseBool(params.get('preRecording'));
+      const preRecordingMaxBufferBytes = parseByteSize(params.get('preRecordingMaxBufferBytes'));
 
       void (async () => {
         try {
@@ -67,6 +70,9 @@
             ...(captureFullSnapshotOnFocus !== undefined ? { captureFullSnapshotOnFocus } : {}),
             ...(maxPersistedEventsSizeBytes !== undefined ? { maxPersistedEventsSizeBytes } : {}),
             ...(maxSingleEventSizeBytes !== undefined ? { maxSingleEventSizeBytes } : {}),
+            ...(preRecording !== undefined
+              ? { preRecording: { enabled: preRecording, maxBufferBytes: preRecordingMaxBufferBytes } }
+              : {}),
           }).promise;
         } catch (err) {
           document.getElementById('status').textContent = 'error: ' + err.message;
