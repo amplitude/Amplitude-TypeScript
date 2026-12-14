@@ -1,6 +1,6 @@
 # Session Replay DOM privacy
 
-Shared privacy schema, DOM policy evaluation, URL matching, validation and rrweb
+Shared privacy schema, DOM policy evaluation, URL matching, validation, and rrweb
 privacy options for browser replay and native WebView recorders. This package has
 no recorder, analytics, transport, storage or remote-config client dependency.
 

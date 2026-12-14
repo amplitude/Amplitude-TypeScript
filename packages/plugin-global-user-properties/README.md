@@ -11,7 +11,7 @@ Official SDK plugin for adding global user properties to events
 
 ## Installation
 
-This package is published on NPM registry and is available to be installed using npm and yarn.
+This package is available on the npm registry. Install it with npm or Yarn.
 
 ```sh
 # npm
