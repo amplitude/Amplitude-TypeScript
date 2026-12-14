@@ -7246,7 +7246,7 @@ describe('SessionReplay', () => {
       expect(internals().getSendDecision(123)).toBe('send');
     });
 
-    test('records an unmatched session locally, without interaction hooks or starting the min-duration clock', async () => {
+    test('records an unmatched session locally, without interaction hooks', async () => {
       mockRemoteConfig = {
         sr_sampling_config: samplingConfig,
         sr_privacy_config: {},
@@ -7259,7 +7259,21 @@ describe('SessionReplay', () => {
       expect(mockLoggerProvider.log).toHaveBeenCalledWith(
         'Pre-recording session 123 until it matches targeting conditions.',
       );
-      expect(sessionReplay.sessionStartTime).toBeUndefined();
+    });
+
+    test('starts the min-duration clock at session start, not at the match', async () => {
+      await setup();
+      if (!sessionReplay.config) throw new Error('init');
+      sessionReplay.config.minSessionDurationMs = 5000;
+      await sessionReplay.recordEvents();
+      const startedAt = sessionReplay.sessionStartTime;
+      expect(startedAt).toBeDefined();
+
+      jest.advanceTimersByTime(6000);
+      sessionReplay.sessionTargetingMatch = true;
+      await sessionReplay.recordEvents();
+      expect(sessionReplay.sessionStartTime).toBe(startedAt);
+      expect((sessionReplay as any).getSendDecision(123)).toBe('send');
     });
 
     test('does not pre-record an opted-out session', async () => {

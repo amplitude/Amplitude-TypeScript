@@ -21,13 +21,14 @@ const TEST_PAGE = '/session-replay-browser/sr-capture-test.html';
 const EVENT_META = 4;
 const EVENT_FULL_SNAPSHOT = 2;
 
-function remoteConfigWithTrcUrlRule() {
+function remoteConfigWithTrcUrlRule(minSessionDurationMs?: number) {
   return {
     configs: {
       sessionReplay: {
         sr_sampling_config: {
           capture_enabled: true,
           sample_rate: 0.0,
+          ...(minSessionDurationMs !== undefined && { min_session_duration_ms: minSessionDurationMs }),
         },
         sr_targeting_config: {
           key: 'sr_targeting_config',
@@ -224,5 +225,49 @@ test.describe('pre-recording', () => {
     const earliest = Math.min(...events.map((e) => e.timestamp));
     expect(events[0].type).toBe(EVENT_META);
     expect(earliest).toBeGreaterThanOrEqual(triggerAt);
+  });
+
+  test.describe('with min_session_duration_ms', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.unrouteAll();
+      await mockRemoteConfig(page, remoteConfigWithTrcUrlRule(3000));
+    });
+
+    test('measures the threshold from session start: a match after it uploads right away', async ({ page }) => {
+      const { getBodies } = await captureTrackRequests(page);
+      await page.goto(buildUrl(TEST_PAGE, { sessionId: TEST_SESSION_ID, preRecording: true }));
+      await waitForReady(page);
+      await page.waitForTimeout(4000); // past the 3s threshold before matching
+
+      const started = Date.now();
+      const { triggerAt, events } = await matchAndCollect(page, getBodies);
+      // Measured from the match, it would hold for 3s; from session start, it is already past.
+      expect(Date.now() - started).toBeLessThan(2500);
+      expect(events[0].type).toBe(EVENT_META);
+      expect(triggerAt - Math.min(...events.map((e) => e.timestamp))).toBeGreaterThan(3500);
+    });
+
+    test('a match before the threshold waits for it', async ({ page }) => {
+      const { getBodies } = await captureTrackRequests(page);
+      await page.goto(buildUrl(TEST_PAGE, { sessionId: TEST_SESSION_ID, preRecording: true }));
+      await waitForReady(page);
+      await page.evaluate(() => history.pushState({}, '', '/should-capture'));
+      await page.waitForTimeout(1000);
+      await drive(page);
+      await page.waitForTimeout(SNAPSHOT_SETTLE_MS);
+      expect(getBodies().length).toBe(0);
+
+      await page.waitForTimeout(2500);
+      await expect
+        .poll(
+          async () => {
+            await drive(page);
+            return getBodies().length;
+          },
+          { timeout: 10_000 },
+        )
+        .toBeGreaterThan(0);
+      expect(decode(getBodies())[0].type).toBe(EVENT_META);
+    });
   });
 });

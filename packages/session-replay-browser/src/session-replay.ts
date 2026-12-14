@@ -1277,8 +1277,9 @@ export class SessionReplay implements AmplitudeSessionReplay {
     if (preRecordOnly) {
       this.loggerProvider.log(`Pre-recording session ${sessionId} until it matches targeting conditions.`);
     }
-    // The min-duration clock starts at the match, as without pre-recording.
-    if (!preRecordOnly) this.markRecordingStarted(sessionId, config.apiKey);
+    // With pre-recording, the replay starts at the start of the session rather than at the
+    // match, so the min-duration clock starts here too.
+    this.markRecordingStarted(sessionId, config.apiKey);
     this.stopRecordingEvents();
     const generation = this.recordingGeneration;
 
