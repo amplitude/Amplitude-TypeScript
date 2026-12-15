@@ -13,6 +13,7 @@ import { UNEXPECTED_ERROR_MESSAGE, UNEXPECTED_NETWORK_ERROR_MESSAGE } from '../m
 import { gzipJson } from '../utils/gzip';
 import { utf8ByteLength, utf8ByteLengthOf } from '../utils/utf8-byte-length';
 import { getServerUrl } from '../utils/server-url';
+import { sendWithKeepaliveBudget } from '../utils/keepalive-budget';
 
 interface SendContext {
   apiKey: string;
@@ -203,15 +204,22 @@ async function doFetch(
         : undefined;
     let res: ResponseLike | null;
     try {
-      res = await doRequest(serverUrl, {
-        method: 'POST',
-        headers,
-        body: gzipped ?? payloadJson,
-        // keepalive lets the request survive page navigation, preventing 499 (client-closed) errors.
-        // Must stay under the browser's 64 KB keepalive budget; large payloads skip it.
-        keepalive: payloadSize <= MAX_KEEPALIVE_BYTES,
-        signal: controller.signal,
-      });
+      // keepalive lets the request survive page navigation, preventing 499 (client-closed) errors.
+      const request = (keepalive: boolean) =>
+        doRequest(serverUrl, {
+          method: 'POST',
+          headers,
+          body: gzipped ?? payloadJson,
+          keepalive,
+          signal: controller.signal,
+        });
+      // The built-in fetch runs in this worker, so it draws on the worker's shared 64 KB in-flight
+      // keepalive budget. A delegated request runs on the main thread, which applies its own
+      // budget; here we only tell it whether the payload is small enough to be eligible.
+      res =
+        doRequest === defaultRequest
+          ? await sendWithKeepaliveBudget(payloadSize, request)
+          : await request(payloadSize <= MAX_KEEPALIVE_BYTES);
     } finally {
       if (timeout) clearTimeout(timeout);
     }

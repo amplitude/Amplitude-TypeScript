@@ -165,6 +165,7 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
         }
 
         if (isEngagedTimeTrackingEnabled(this.config.autocapture)) {
+          this.config.loggerProvider.debug('Adding engaged time tracking plugin');
           await this.add(engagedTimeTrackingPlugin(getEngagedTimeTrackingConfig(this.config))).promise;
         }
       },

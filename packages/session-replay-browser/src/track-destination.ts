@@ -18,7 +18,6 @@ import { VERSION } from './version';
 import {
   MAX_URL_LENGTH,
   KB_SIZE,
-  MAX_KEEPALIVE_BYTES,
   WAF_PAYLOAD_TOO_LARGE_PATTERN,
   EVENT_SKIPPED_HEADER,
   EVENT_SKIP_CODE_THROTTLED,
@@ -30,6 +29,7 @@ import {
 } from './constants';
 import { gzipJson } from './utils/gzip';
 import { utf8ByteLength, utf8ByteLengthOf } from './utils/utf8-byte-length';
+import { isKeepaliveRejection, reserveKeepaliveBudget, sendWithKeepaliveBudget } from './utils/keepalive-budget';
 import { SessionReplaySendEventsHandler } from './config/types';
 
 interface WorkerCompleteMessage {
@@ -721,23 +721,40 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
   // surfaces it the same way a thrown fetch would (no retry) — matching the main-thread path.
   private async handleDelegatedFetch(worker: Worker, msg: WorkerFetchRequestMessage): Promise<void> {
     const { requestId, url, method, headers, body, keepalive } = msg;
+    // Apply the same send timeout the worker uses. The worker stops waiting when its timer fires,
+    // but nothing on this side would otherwise end a hung transport, and the keepalive budget
+    // reservation below would then be held forever. Aborting here settles the request and
+    // releases the reservation; the worker has already dropped this requestId, so the error
+    // response posted below is ignored.
+    const controller = new AbortController();
+    const sendTimeout =
+      this.sendTimeoutMs > 0
+        ? setTimeout(() => {
+            controller.abort();
+          }, this.sendTimeoutMs)
+        : undefined;
     try {
       // In practice this.handleSendEvents is always set here: the worker only emits
       // 'fetch-request' when useCustomTransport (= !!this.handleSendEvents) was true. The
       // built-in fetch is a defensive fallback for the impossible case so we never accidentally
       // drop a delegated send; it is not a supported "run without a transport" path.
-      let res: Response;
-      if (this.handleSendEvents) {
-        res = await this.handleSendEvents({ url, method, headers, body, keepalive });
-      } else {
+      if (!this.handleSendEvents) {
         // Defensive only: the worker emits 'fetch-request' solely when useCustomTransport is set,
         // so this branch shouldn't be reachable. Warn so a regression that delegates without a
         // transport is diagnosable rather than silently routing to the built-in fetch.
         this.loggerProvider.warn(
           'Delegated session replay fetch received without a custom transport configured; falling back to built-in fetch.',
         );
-        res = await fetch(url, { method, headers, body, keepalive });
       }
+      const handleSendEvents = this.handleSendEvents;
+      const request = (useKeepalive: boolean): Promise<Response> =>
+        handleSendEvents
+          ? abortable(handleSendEvents({ url, method, headers, body, keepalive: useKeepalive }), controller.signal)
+          : fetch(url, { method, headers, body, keepalive: useKeepalive, signal: controller.signal });
+      // The request runs in this realm, so it draws on the main thread's keepalive budget. The
+      // worker's `keepalive` flag only says the payload is small enough to be eligible.
+      const bodySize = typeof body === 'string' ? utf8ByteLength(body) : body.byteLength;
+      const res = keepalive ? await sendWithKeepaliveBudget(bodySize, request) : await request(false);
       const status = res.status;
       let skipHeader: string | null = null;
       let responseBody = '';
@@ -763,6 +780,8 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
         body: String(e),
         error: true,
       });
+    } finally {
+      if (sendTimeout) clearTimeout(sendTimeout);
     }
   }
 
@@ -812,16 +831,6 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
         ...(gzipped ? { 'Content-Encoding': 'gzip' } : {}),
       };
       const body: string | Uint8Array = gzipped ?? payloadJson;
-      // keepalive lets the request survive page navigation, preventing 499 (client-closed) errors.
-      // Must stay under the browser's 64 KB keepalive budget; large payloads skip it.
-      const keepalive = payloadSize <= MAX_KEEPALIVE_BYTES;
-      const options: RequestInit = {
-        headers,
-        body,
-        method: 'POST',
-        keepalive,
-        signal: controller.signal,
-      };
 
       const serverUrl = `${getServerUrl(context.serverZone, this.trackServerUrl)}?${urlParams.toString()}`;
       // Final defensive guard: never POST a zero-event payload. Upper layers (events-manager
@@ -842,6 +851,7 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
             }, this.sendTimeoutMs)
           : undefined;
       let res: Response;
+      let releaseKeepalive: (() => void) | null = null;
       try {
         // When a custom transport is configured, hand it the fully-formed request and let it own
         // the network call (e.g. to attach a JWT and route through a proxy). Otherwise use the
@@ -850,16 +860,33 @@ export class SessionReplayTrackDestination implements AmplitudeSessionReplayTrac
         // we race it against the abort — a hung/never-settling transport then rejects with an
         // AbortError (retryable, like the worker delegation path) instead of blocking the serial
         // flush loop forever. The callback's own promise keeps running; we just stop awaiting it.
-        res = this.handleSendEvents
-          ? await abortable(
-              this.handleSendEvents({ url: serverUrl, method: 'POST', headers, body, keepalive }),
-              controller.signal,
-            )
-          : await fetch(serverUrl, options);
+        //
+        // keepalive lets the request survive page navigation, preventing 499 (client-closed) errors.
+        // Only use it while the browser's shared 64 KB in-flight keepalive budget has room, and
+        // resend without it if the browser still rejects the request. (Inlined rather than using
+        // sendWithKeepaliveBudget so the success path awaits fetch() directly, with no extra tick.)
+        const request = (keepalive: boolean): Promise<Response> =>
+          this.handleSendEvents
+            ? abortable(
+                this.handleSendEvents({ url: serverUrl, method: 'POST', headers, body, keepalive }),
+                controller.signal,
+              )
+            : fetch(serverUrl, { headers, body, method: 'POST', keepalive, signal: controller.signal });
+        releaseKeepalive = reserveKeepaliveBudget(payloadSize);
+        try {
+          res = await request(releaseKeepalive !== null);
+        } catch (e) {
+          if (!releaseKeepalive || !isKeepaliveRejection(e)) {
+            throw e;
+          }
+          releaseKeepalive();
+          res = await request(false);
+        }
       } finally {
         // Clear on success and on error alike so a settled request never leaves an armed
         // timer that would abort a later reused controller or fire a stray callback.
         if (sendTimeout) clearTimeout(sendTimeout);
+        releaseKeepalive?.();
       }
       if (res === null) {
         this.completeRequest({ context, err: UNEXPECTED_ERROR_MESSAGE });

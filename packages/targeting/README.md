@@ -7,4 +7,4 @@
 
 # @amplitude/targeting
 
-Internal Node package for Amplitude
+Internal Node.js package for Amplitude.

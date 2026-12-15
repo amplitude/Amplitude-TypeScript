@@ -20,6 +20,7 @@ import {
   getSdkInitializationOffset,
 } from '@amplitude/analytics-core';
 import { CreatePageViewTrackingPlugin, Options } from './typings/page-view-tracking';
+import { ENABLE_REPLACE_STATE_TRACKING } from './constants';
 
 export { DEFAULT_PAGE_VIEW_EVENT as defaultPageViewEvent } from '@amplitude/analytics-core';
 export { PAGE_VIEW_SESSION_STORAGE_KEY } from '@amplitude/analytics-core';
@@ -152,6 +153,9 @@ export const pageViewTrackingPlugin: CreatePageViewTrackingPlugin = (options: Op
       // to modify pushState and replaceState directly.
       // https://stackoverflow.com/a/64927639
       (['pushState', 'replaceState'] as const).forEach((method) => {
+        if (method === 'replaceState' && !ENABLE_REPLACE_STATE_TRACKING) {
+          return;
+        }
         // eslint-disable-next-line @typescript-eslint/unbound-method
         browserScope.history[method] = new Proxy(browserScope.history[method], {
           apply: (target, thisArg, args: Parameters<History['pushState']>) => {

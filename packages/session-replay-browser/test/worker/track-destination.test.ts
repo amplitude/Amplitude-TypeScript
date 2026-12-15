@@ -63,6 +63,16 @@ describe('worker/track-destination', () => {
     expect(mockPostMessage).toHaveBeenCalledWith({ type: 'complete', id: '1', skipCode: null });
   });
 
+  test('resends without keepalive when the browser rejects the keepalive request', async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ status: 200 });
+    await invokeOnMessage({ type: 'send', id: 'ka', payload: basePayload, context: baseContext, useRetry: true });
+
+    const calls = mockFetch.mock.calls as [string, RequestInit][];
+    expect(calls.map(([, options]) => options.keepalive)).toEqual([true, false]);
+    expect(mockPostMessage).toHaveBeenCalledWith({ type: 'complete', id: 'ka', skipCode: null });
+    expect(mockPostMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'warn' }));
+  });
+
   test('posts warn and complete on non-retryable failure (4xx)', async () => {
     mockFetch.mockResolvedValueOnce({ status: 400 });
     await invokeOnMessage({ type: 'send', id: '2', payload: basePayload, context: baseContext, useRetry: true });

@@ -3,6 +3,7 @@ import { ILogger, ServerZone } from '@amplitude/analytics-core';
 import { SessionReplayDestinationContext } from 'src/typings/session-replay';
 import { SessionReplayTrackDestination } from '../src/track-destination';
 import { VERSION } from '../src/version';
+import { getInFlightKeepaliveBytes } from '../src/utils/keepalive-budget';
 import { SessionReplayLocalConfig } from '../src/config/local-config';
 
 type MockedLogger = jest.Mocked<ILogger>;
@@ -386,6 +387,93 @@ describe('custom transport (handleSendEvents)', () => {
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'fetch-response', requestId: 'r1', status: 0, error: true }),
       );
+    });
+
+    test('resends without keepalive when the keepalive attempt is rejected by the browser', async () => {
+      const handleSendEvents = jest
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ status: 200 } as unknown as Response);
+      const trackDestination = new SessionReplayTrackDestination({
+        loggerProvider: mockLoggerProvider,
+        handleSendEvents,
+      });
+      const postMessage = jest.fn();
+      const worker = { postMessage } as unknown as Worker;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (trackDestination as any).handleDelegatedFetch(worker, makeMsg({ body: new Uint8Array(1024) }));
+
+      expect((handleSendEvents.mock.calls as [{ keepalive: boolean }][]).map(([req]) => req.keepalive)).toEqual([
+        true,
+        false,
+      ]);
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'fetch-response', requestId: 'r1', status: 200 }),
+      );
+    });
+
+    test('releases the keepalive reservation when a hung callback hits the send timeout', async () => {
+      jest.useFakeTimers();
+      try {
+        const handleSendEvents = jest.fn(() => new Promise<Response>(() => undefined));
+        const trackDestination = new SessionReplayTrackDestination({
+          loggerProvider: mockLoggerProvider,
+          handleSendEvents,
+          sendTimeoutMs: 1000,
+        });
+        const postMessage = jest.fn();
+        const worker = { postMessage } as unknown as Worker;
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const done = (trackDestination as any).handleDelegatedFetch(
+          worker,
+          makeMsg({ body: new Uint8Array(1024) }),
+        ) as Promise<void>;
+        expect(getInFlightKeepaliveBytes()).toBe(1024);
+
+        jest.advanceTimersByTime(1000);
+        await done;
+
+        expect(getInFlightKeepaliveBytes()).toBe(0);
+        expect(handleSendEvents).toHaveBeenCalledTimes(1);
+        expect(postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'fetch-response', requestId: 'r1', status: 0, error: true }),
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test('does not arm a timeout when sendTimeoutMs is disabled', async () => {
+      const handleSendEvents = jest.fn(() => Promise.resolve({ status: 200 } as unknown as Response));
+      const trackDestination = new SessionReplayTrackDestination({
+        loggerProvider: mockLoggerProvider,
+        handleSendEvents,
+        sendTimeoutMs: 0,
+      });
+      const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+      const worker = { postMessage: jest.fn() } as unknown as Worker;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (trackDestination as any).handleDelegatedFetch(worker, makeMsg());
+
+      expect(setTimeoutSpy).not.toHaveBeenCalled();
+      setTimeoutSpy.mockRestore();
+    });
+
+    test('sends without keepalive when the worker marks the payload ineligible', async () => {
+      const handleSendEvents = jest.fn(() => Promise.resolve({ status: 200 } as unknown as Response));
+      const trackDestination = new SessionReplayTrackDestination({
+        loggerProvider: mockLoggerProvider,
+        handleSendEvents,
+      });
+      const worker = { postMessage: jest.fn() } as unknown as Worker;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (trackDestination as any).handleDelegatedFetch(worker, makeMsg({ keepalive: false }));
+
+      expect(handleSendEvents).toHaveBeenCalledWith(expect.objectContaining({ keepalive: false }));
     });
 
     test('defensively falls back to fetch when no callback is set', async () => {

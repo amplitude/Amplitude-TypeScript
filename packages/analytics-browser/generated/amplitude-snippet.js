@@ -55,10 +55,10 @@
     amplitude.invoked = true;
     var as = document.createElement('script');
     as.type = 'text/javascript';
-    as.integrity = 'sha384-xJTai04KKMUtVTW2A7YTRy1BqKyGSWeXe36blnh2U3qXk2n8v/fjQZ+MMH/62Rfg';
+    as.integrity = 'sha384-ZJE1GU5BL9nhnsYtX68tLTwfJO/EiDKLdqCFFegRPaqzsnLjHJJ6o86tjETQCxkM';
     as.crossOrigin = 'anonymous';
     as.async = true;
-    as.src = 'https://cdn.amplitude.com/libs/analytics-browser-2.53.0-min.js.gz';
+    as.src = 'https://cdn.amplitude.com/libs/analytics-browser-2.55.1-min.js.gz';
     as.onload = function () {
       if (!window.amplitude.runQueuedFunctions) {
         console.log('[Amplitude] Error: could not load SDK');

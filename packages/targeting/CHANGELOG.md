@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.3.12](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/targeting@0.3.11...@amplitude/targeting@0.3.12) (2026-12-14)
+
+
+### Bug Fixes
+
+* dummy update for 6 NPM packages ([#2260](https://github.com/amplitude/Amplitude-TypeScript/issues/2260)) ([7abb937](https://github.com/amplitude/Amplitude-TypeScript/commit/7abb937ac913eb65f9c8646a2e86133208193f92))
+
+
+
+
+
 ## [0.3.11](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/targeting@0.3.10...@amplitude/targeting@0.3.11) (2026-10-09)
 
 **Note:** Version bump only for package @amplitude/targeting

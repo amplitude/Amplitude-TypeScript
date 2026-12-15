@@ -8,7 +8,7 @@ A Babel plugin that wraps React Native interaction handlers with Amplitude's `am
 npm install --save-dev @amplitude/babel-plugin-autocapture-transformer
 ```
 
-This plugin expects `@amplitude/analytics-react-native` to be installed in your app (it auto-imports `ampCapture` from that package).
+Install `@amplitude/analytics-react-native` in your app. The plugin automatically imports `ampCapture` from that package.
 
 ## Example
 

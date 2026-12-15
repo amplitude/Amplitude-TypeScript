@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.2.139](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-global-user-properties@1.2.138...@amplitude/plugin-global-user-properties@1.2.139) (2026-12-14)
+
+
+### Bug Fixes
+
+* dummy update for 6 NPM packages ([#2260](https://github.com/amplitude/Amplitude-TypeScript/issues/2260)) ([7abb937](https://github.com/amplitude/Amplitude-TypeScript/commit/7abb937ac913eb65f9c8646a2e86133208193f92))
+
+
+
+
+
 ## [1.2.138](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-global-user-properties@1.2.137...@amplitude/plugin-global-user-properties@1.2.138) (2026-10-09)
 
 **Note:** Version bump only for package @amplitude/plugin-global-user-properties
