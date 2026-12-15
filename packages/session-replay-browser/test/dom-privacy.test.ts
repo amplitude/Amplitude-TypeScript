@@ -72,3 +72,42 @@ describe('shared privacy recorder integration', () => {
     }
   });
 });
+
+test.each(['light', 'medium', 'conservative'] as const)(
+  'records fields and editable regions at %s',
+  async (defaultMaskLevel) => {
+    document.body.innerHTML =
+      '<input type="hidden" value="field_initial"><div contenteditable="true"><b>editor_initial</b></div><span data-amp-unmask>control_initial</span>';
+    const events: unknown[] = [];
+    const stop = record({
+      ...createPrivacyRecorderOptions({ defaultMaskLevel }),
+      recordAfter: 'DOMContentLoaded',
+      emit: (e) => events.push(e),
+    });
+    try {
+      document.dispatchEvent(new Event('DOMContentLoaded'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const check = (phase: string) => {
+        const payload = JSON.stringify(events);
+        expect(payload).toContain('control_' + phase);
+        expect(payload).not.toContain('field_' + phase);
+        expect(payload.includes('editor_' + phase)).toBe(defaultMaskLevel === 'light');
+      };
+      check('initial');
+      events.length = 0;
+      document.querySelector('input')?.setAttribute('value', 'field_updated');
+      const editor = document.querySelector('b');
+      if (!editor?.firstChild) throw new Error('Missing editor');
+      editor.firstChild.textContent = 'editor_updated';
+      editor.appendChild(document.createTextNode('editor_added'));
+      const span = document.querySelector('span') as HTMLElement;
+      span.textContent = 'control_updated';
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      check('updated');
+      expect(JSON.stringify(events).includes('editor_added')).toBe(defaultMaskLevel === 'light');
+    } finally {
+      stop?.();
+      document.body.innerHTML = '';
+    }
+  },
+);

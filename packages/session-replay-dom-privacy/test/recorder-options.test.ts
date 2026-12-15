@@ -13,9 +13,13 @@ describe('recorder privacy selectors', () => {
   });
 
   test.each<[PrivacyConfig | undefined, string | undefined, string]>([
-    [undefined, undefined, '[data-amp-mask]'],
-    [{}, undefined, '[data-amp-mask]'],
-    [{ maskSelector: ['.private', '#secret'] }, undefined, '.private,#secret,[data-amp-mask]'],
+    [undefined, undefined, '[data-amp-mask],[contenteditable]:not([contenteditable="false" i])'],
+    [{}, undefined, '[data-amp-mask],[contenteditable]:not([contenteditable="false" i])'],
+    [
+      { maskSelector: ['.private', '#secret'] },
+      undefined,
+      '.private,#secret,[data-amp-mask],[contenteditable]:not([contenteditable="false" i])',
+    ],
     [{ defaultMaskLevel: 'conservative' }, undefined, '*'],
     [{ defaultMaskLevel: 'conservative', urlMaskLevels: [] }, undefined, '*'],
     [{ defaultMaskLevel: 'light', urlMaskLevels: [{ match: '/admin/*', maskLevel: 'conservative' }] }, '/public', '*'],
@@ -23,7 +27,7 @@ describe('recorder privacy selectors', () => {
     [
       { defaultMaskLevel: 'light', urlMaskLevels: [{ match: '/checkout/*', maskLevel: 'medium' }] },
       '/public',
-      '[data-amp-mask]',
+      '[data-amp-mask],[contenteditable]:not([contenteditable="false" i])',
     ],
     [
       { defaultMaskLevel: 'conservative', urlMaskLevels: [{ match: '/public/*', maskLevel: 'light' }] },

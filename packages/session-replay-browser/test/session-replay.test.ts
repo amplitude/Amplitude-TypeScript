@@ -5240,18 +5240,24 @@ describe('SessionReplay', () => {
   describe('getMaskTextSelectors', () => {
     test('null config', () => {
       sessionReplay.config = undefined;
-      expect(sessionReplay.getMaskTextSelectors()).toBe('[data-amp-mask]');
+      expect(sessionReplay.getMaskTextSelectors()).toBe(
+        '[data-amp-mask],[contenteditable]:not([contenteditable="false" i])',
+      );
     });
     test('null privacy config', async () => {
       await sessionReplay.init(apiKey, mockOptions).promise;
       if (sessionReplay.config) {
         sessionReplay.config.privacyConfig = undefined;
       }
-      expect(sessionReplay.getMaskTextSelectors()).toBe('[data-amp-mask]');
+      expect(sessionReplay.getMaskTextSelectors()).toBe(
+        '[data-amp-mask],[contenteditable]:not([contenteditable="false" i])',
+      );
     });
     test('returns mask text selectors', async () => {
       await sessionReplay.init(apiKey, mockOptions).promise;
-      expect(sessionReplay.getMaskTextSelectors()).toEqual('.className1,.className2,[data-amp-mask]');
+      expect(sessionReplay.getMaskTextSelectors()).toEqual(
+        '.className1,.className2,[data-amp-mask],[contenteditable]:not([contenteditable="false" i])',
+      );
     });
   });
 

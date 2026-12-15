@@ -77,3 +77,65 @@ describe('shared DOM privacy contract', () => {
     expect(options.maskTextFn('abc', null)).toBe('ABC');
   });
 });
+
+describe('recorder policy across DOM boundaries', () => {
+  test('routes all default controls and hidden fields through the input policy', () => {
+    expect(createPrivacyRecorderOptions().maskInputOptions).toEqual(
+      Object.fromEntries(
+        'color date datetime-local email month number range search tel text time url week textarea select password hidden'
+          .split(' ')
+          .map((key) => [key, true]),
+      ),
+    );
+  });
+
+  test('editable text respects nested boundaries, explicit overrides and the current level', () => {
+    const container = document.createElement('section');
+    container.innerHTML =
+      '<div contenteditable="plaintext-only"><b></b><i contenteditable="FALSE"></i><span class="public"></span></div>';
+    const options = createPrivacyRecorderOptions({ unmaskSelector: ['.public'] });
+    const bold = container.querySelector('b');
+    expect(options.maskTextFn('abc', bold)).toBe('***');
+    expect(options.maskTextFn('abc', container.querySelector('i'))).toBe('abc');
+    expect(options.maskTextFn('abc', container.querySelector('span'))).toBe('abc');
+    expect(options.maskTextFn('abc', container)).toBe('abc');
+    expect(createPrivacyRecorderOptions({ defaultMaskLevel: 'light' }).maskTextFn('abc', bold)).toBe('abc');
+    expect(createPrivacyRecorderOptions({ maskTextFn: () => 'custom' }).maskTextFn('abc', bold)).toBe('custom');
+  });
+
+  test.each(['class="amp-mask"', 'data-amp-mask', 'class="private"'])('honors %s outside nested roots', (marker) => {
+    const outer = document.createElement('div');
+    outer.innerHTML = '<section ' + marker + '><aside></aside></section>';
+    const host = outer.querySelector('aside') as HTMLElement;
+    const nested = document.createElement('div');
+    host.attachShadow({ mode: 'open' }).appendChild(nested);
+    const shadow = nested.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<input data-amp-unmask>';
+    const input = shadow.querySelector('input') as HTMLInputElement;
+    for (const defaultMaskLevel of ['light', 'medium', 'conservative'] as const) {
+      const opts = createPrivacyRecorderOptions({
+        defaultMaskLevel,
+        maskSelector: ['.private'],
+        maskAttributes: ['placeholder'],
+        maskTextFn: () => 'partial',
+      });
+      expect(opts.maskTextFn('abc', input)).toBe('***');
+      expect(opts.maskInputFn('abc', input)).toBe('***');
+      expect(opts.maskAttributeFn('placeholder', 'abc', input)).toBe('***');
+    }
+  });
+
+  test('crosses hosts for unmask rules and tolerates plain fragments', () => {
+    const host = document.createElement('div');
+    const element = document.createElement('span');
+    host.attachShadow({ mode: 'open' }).appendChild(element);
+    const opts = createPrivacyRecorderOptions({ defaultMaskLevel: 'conservative', unmaskSelector: ['.public'] });
+    host.className = 'public';
+    expect(opts.maskTextFn('abc', element)).toBe('abc');
+    host.className = 'amp-unmask';
+    expect(opts.maskTextFn('abc', element)).toBe('abc');
+    document.createDocumentFragment().appendChild(element);
+    expect(opts.maskTextFn('abc', element)).toBe('***');
+    expect(createPrivacyRecorderOptions({ defaultMaskLevel: 'light' }).maskTextFn('abc', null)).toBe('***');
+  });
+});

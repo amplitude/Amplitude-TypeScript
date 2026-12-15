@@ -1,6 +1,6 @@
 export type MaskLevel =
   | 'light' // only mask a subset of inputs that's deemed sensitive - password, credit card, telephone #, email. These are information we never want to capture.
-  | 'medium' // mask all form fields (inputs); page text is captured as-is
+  | 'medium' // mask form fields and editable text, leaving ordinary page text visible
   | 'conservative'; // mask all inputs and all texts
 
 export const DEFAULT_MASK_LEVEL = 'medium';

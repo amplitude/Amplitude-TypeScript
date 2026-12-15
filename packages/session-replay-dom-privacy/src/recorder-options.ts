@@ -17,20 +17,44 @@ export const getMaskTextSelectors = (config?: PrivacyConfig, url?: string): stri
       config.urlMaskLevels?.some((rule) => rule.maskLevel === 'conservative'))
   )
     return '*';
-  return [...(config?.maskSelector ?? []), '[data-amp-mask]'].join(',');
+  return [
+    ...(config?.maskSelector ?? []),
+    '[data-amp-mask]',
+    '[contenteditable]:not([contenteditable="false" i])',
+  ].join(',');
 };
 
 /** Lifecycle and URL observation belong to the caller. Replace the recorder when policy changes. */
 export const createPrivacyRecorderOptions = (config?: PrivacyConfig, getCurrentUrl: () => string = () => '') => {
   const blockSelector = getBlockSelectors(config);
+  const maskTextSelector = getMaskTextSelectors(config, getCurrentUrl());
   return {
-    maskAllInputs: true,
+    // Keep rrweb's maskAllInputs list and also route hidden values through the policy.
+    maskInputOptions: {
+      color: true,
+      date: true,
+      'datetime-local': true,
+      email: true,
+      month: true,
+      number: true,
+      range: true,
+      search: true,
+      tel: true,
+      text: true,
+      time: true,
+      url: true,
+      week: true,
+      textarea: true,
+      select: true,
+      password: true,
+      hidden: true,
+    },
     maskTextClass: 'amp-mask',
     blockClass: 'amp-block',
     blockSelector,
-    maskTextSelector: getMaskTextSelectors(config, getCurrentUrl()),
+    maskTextSelector,
     maskInputFn: maskFn('input', config, getCurrentUrl),
-    maskTextFn: maskFn('text', config, getCurrentUrl),
+    maskTextFn: maskFn('text', config, getCurrentUrl, maskTextSelector !== '*'),
     maskAttributeFn: maskAttributeFn(config, getCurrentUrl),
   };
 };
