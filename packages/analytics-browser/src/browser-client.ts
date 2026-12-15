@@ -296,6 +296,8 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
       },
 
       fetchRemoteConfig: async (remoteConfigClient: IRemoteConfigClient, browserOptions: BrowserConfig) => {
+        // Cache and network callbacks update the same options. Keep the original local rules.
+        const localAutocapture = browserOptions.autocapture ?? {};
         await new Promise<void>((resolve) => {
           // Disable coverage for this line because remote config client will always be defined in this case.
           // istanbul ignore next
@@ -316,7 +318,7 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
                 ),
               );
               if (remoteConfig) {
-                updateBrowserConfigWithRemoteConfig(remoteConfig, browserOptions);
+                updateBrowserConfigWithRemoteConfig(remoteConfig, browserOptions, localAutocapture);
               }
               // Resolve the promise on first callback (initial config)
               resolve();

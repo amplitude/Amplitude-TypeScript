@@ -24,6 +24,86 @@ describe('joined-config', () => {
   });
 
   describe('updateBrowserConfigWithRemoteConfig', () => {
+    describe.each(['elementInteractions', 'frustrationInteractions'] as const)('%s options', (key) => {
+      const local = {
+        maskTextRegex: [/local/],
+        pageUrlExcludelist: ['local'],
+        dataAttributePrefix: 'data-site-',
+        shouldTrackEventResolver: () => false,
+      };
+      test.each([true, { enabled: true }, { enabled: true, otherSetting: true }])(
+        'retains local settings for %j',
+        (remote) => {
+          localConfig.autocapture = { [key]: local };
+          updateBrowserConfigWithRemoteConfig({ autocapture: { [key]: remote } }, localConfig);
+          expect(localConfig.autocapture).toMatchObject({ [key]: local });
+        },
+      );
+      test('combines rules in local-first order across cache and network updates', () => {
+        const initial = { [key]: local, networkTracking: false };
+        localConfig.autocapture = initial;
+        updateBrowserConfigWithRemoteConfig(
+          { autocapture: { [key]: false, networkTracking: true } },
+          localConfig,
+          initial,
+        );
+        expect(localConfig.autocapture).toMatchObject({ [key]: false, networkTracking: false });
+        const remote = {
+          maskTextRegex: [/remote/],
+          pageUrlExcludelist: ['remote'],
+          dataAttributePrefix: 'data-remote-',
+          shouldTrackEventResolver: null,
+        };
+        for (let n = 0; n < 2; n++) {
+          updateBrowserConfigWithRemoteConfig(
+            { autocapture: { [key]: remote, networkTracking: { enabled: true } } },
+            localConfig,
+            initial,
+          );
+          expect(localConfig.autocapture).toMatchObject({
+            [key]: { ...local, maskTextRegex: [/local/, /remote/], pageUrlExcludelist: ['local', 'remote'] },
+            networkTracking: false,
+          });
+        }
+        expect(local.maskTextRegex).toHaveLength(1);
+        expect(remote.pageUrlExcludelist).toEqual(['remote']);
+      });
+      test('keeps local controls when the whole remote feature is toggled', () => {
+        const initial = { [key]: local };
+        localConfig.autocapture = initial;
+        updateBrowserConfigWithRemoteConfig({ autocapture: false }, localConfig, initial);
+        expect(localConfig.autocapture).toBe(false);
+        updateBrowserConfigWithRemoteConfig({ autocapture: true }, localConfig, initial);
+        expect(localConfig.autocapture).toMatchObject({ [key]: local, networkTracking: true });
+      });
+    });
+
+    test('uses remote frustration settings when no local filters are configured', () => {
+      localConfig.autocapture = true;
+      updateBrowserConfigWithRemoteConfig(
+        { autocapture: { frustrationInteractions: { rageClicks: true } } },
+        localConfig,
+      );
+      expect(localConfig.autocapture).toMatchObject({ frustrationInteractions: { rageClicks: true } });
+    });
+
+    test('keeps explicit network opt-out with boolean and object updates', () => {
+      localConfig.autocapture = { networkTracking: false };
+      updateBrowserConfigWithRemoteConfig({ autocapture: true }, localConfig);
+      expect(localConfig.autocapture).toMatchObject({ networkTracking: false });
+    });
+
+    test('keeps remote filters when local options contain other settings', () => {
+      localConfig.autocapture = { elementInteractions: { cssSelectorAllowlist: ['button'] } };
+      updateBrowserConfigWithRemoteConfig(
+        { autocapture: { elementInteractions: { pageUrlExcludelist: ['remote'] } } },
+        localConfig,
+      );
+      expect(localConfig.autocapture).toMatchObject({
+        elementInteractions: { cssSelectorAllowlist: ['button'], pageUrlExcludelist: ['remote'] },
+      });
+    });
+
     describe('engaged-time settings', () => {
       const timings = {
         activityWindowMillis: 10_000,

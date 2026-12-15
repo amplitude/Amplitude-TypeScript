@@ -277,9 +277,50 @@ describe('browser-client', () => {
       expect(updateBrowserConfigSpy).toHaveBeenCalledWith(
         mockRemoteConfig,
         expect.any(Object), // browserOptions
+        expect.anything(), // initial autocapture options
       );
 
       updateBrowserConfigSpy.mockRestore();
+    });
+
+    test('keeps init options when cached and fresh settings arrive before plugin setup', async () => {
+      const interactions = jest.spyOn(autocapture, 'autocapturePlugin');
+      const frustration = jest.spyOn(autocapture, 'frustrationPlugin');
+      const network = jest.spyOn(networkCapturePlugin, 'plugin');
+      const options = {
+        maskTextRegex: [/local/],
+        pageUrlExcludelist: ['private'],
+        dataAttributePrefix: 'data-custom-',
+        shouldTrackEventResolver: () => false,
+      };
+      MockedRemoteConfigClient.mockImplementation(() => ({
+        ...mockRemoteConfigClient,
+        subscribe(key: string, _event: string, callback: (data: unknown, source: string, date: Date) => void) {
+          if (key === 'configs.analyticsSDK.browserSDK') {
+            callback({ autocapture: false }, 'cache', new Date());
+            callback(
+              {
+                autocapture: {
+                  elementInteractions: { enabled: true },
+                  frustrationInteractions: { enabled: true },
+                  networkTracking: true,
+                },
+              },
+              'network',
+              new Date(),
+            );
+          } else {
+            callback(null, 'cache', new Date());
+          }
+        },
+      }));
+      await client.init(apiKey, {
+        fetchRemoteConfig: true,
+        autocapture: { elementInteractions: options, frustrationInteractions: options, networkTracking: false },
+      }).promise;
+      expect(interactions.mock.calls[0][0]).toEqual(options);
+      expect(frustration.mock.calls[0][0]).toEqual(options);
+      expect(network).not.toHaveBeenCalled();
     });
 
     test('should update diagnostics config from remote config', async () => {

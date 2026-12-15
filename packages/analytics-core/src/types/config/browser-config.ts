@@ -215,6 +215,7 @@ export interface AutocaptureOptions {
   frustrationInteractions?: boolean | FrustrationInteractionsOptions;
   /**
    * Enables/disables network request tracking or config with detailed network tracking options.
+   * Explicitly setting this field to false keeps it disabled across remote updates.
    * @defaultValue `false`
    */
   networkTracking?: boolean | NetworkTrackingOptions;
@@ -325,6 +326,7 @@ export interface RemoteConfigOptions {
   /**
    * Whether to fetch remote configuration. The remote configuration can be updated in the Amplitude platform here:
    * https://app.amplitude.com/data/amplitude/{your_org_name}/settings/autocapture
+   * Remote updates preserve local interaction filters and an explicit networkTracking: false.
    * @defaultValue `true`
    */
   fetchRemoteConfig?: boolean;
