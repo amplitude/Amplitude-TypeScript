@@ -3,6 +3,9 @@ name: React Native Smoke Test
 on:
   pull_request:
     types: [opened, synchronize]
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
   push:
     branches: [main]
 
@@ -11,11 +14,11 @@ jobs:
     name: Check @amplitude/analytics-react-native affected
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     outputs:
       unaffected: ${{ steps.package-unaffected.outputs.unaffected }}
     env:
-      NX_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'origin/main~1' }}
+      NX_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
       NX_HEAD: ${{ github.sha }}
 
     steps:
@@ -56,7 +59,7 @@ jobs:
   ios-smoke:
     name: iOS Simulator Smoke (Maestro, newArch=${{ matrix.new-arch }})
     needs: check-affected
-    if: needs.check-affected.outputs.unaffected == 'false' || github.event_name != 'pull_request'
+    if: needs.check-affected.outputs.unaffected == 'false'
     runs-on: macos-15
     # Headroom for a slow Maestro XCTest driver plus one retry (below).
     timeout-minutes: 60
@@ -160,7 +163,7 @@ jobs:
         # the literal 'YOUR_API_KEY' and the Maestro test still passes the crash-guard
         # assertions (only the api2 round-trip is skipped).
         env:
-          AMPLITUDE_API_KEY: ${{ secrets.AMPLITUDE_API_KEY }}
+          AMPLITUDE_API_KEY: ${{ github.event_name != 'merge_group' && secrets.AMPLITUDE_API_KEY || '' }}
         run: |
           xcodebuild \
             -workspace ios/app.xcworkspace \
@@ -181,7 +184,7 @@ jobs:
       - name: Run native unit tests (XCTest)
         working-directory: ${{ env.APP_DIR }}
         env:
-          AMPLITUDE_API_KEY: ${{ secrets.AMPLITUDE_API_KEY }}
+          AMPLITUDE_API_KEY: ${{ github.event_name != 'merge_group' && secrets.AMPLITUDE_API_KEY || '' }}
         run: |
           xcodebuild test \
             -workspace ios/app.xcworkspace \
@@ -255,7 +258,7 @@ jobs:
   android-unit:
     name: Android Robolectric Unit Tests
     needs: check-affected
-    if: needs.check-affected.outputs.unaffected == 'false' || github.event_name != 'pull_request'
+    if: needs.check-affected.outputs.unaffected == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

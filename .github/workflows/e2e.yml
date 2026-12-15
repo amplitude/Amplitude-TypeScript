@@ -7,11 +7,14 @@ on:
       - v1.x
   pull_request:
     types: [opened, synchronize]
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
 
 jobs:
   e2e:
     name: E2E Tests
-    if: github.actor != 'dependabot[bot]'
+    if: github.event_name == 'merge_group' || github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.55.1
@@ -25,7 +28,8 @@ jobs:
       - name: Run E2E tests
         uses: ./.github/actions/e2e-test
         with:
-          amplitude-api-key: ${{ secrets.AMPLITUDE_API_KEY }}
+          # Playwright intercepts ingestion, so queued builds can use a placeholder.
+          amplitude-api-key: ${{ github.event_name != 'merge_group' && secrets.AMPLITUDE_API_KEY || 'e2e-test-key' }}
 
   check-rn-e2e-affected:
     name: Check @amplitude/analytics-react-native-test affected
@@ -76,9 +80,11 @@ jobs:
   e2e-react-native:
     name: E2E Tests - React Native (${{ matrix.platform }}, newArch=${{ matrix.new-arch }})
     needs: check-rn-e2e-affected
+    # The affected check only runs on PRs. Test the full matrix before merging.
     if: >
-      github.actor != 'dependabot[bot]' &&
-      (needs.check-rn-e2e-affected.outputs.unaffected == 'false' || github.event_name != 'pull_request')
+      !cancelled() &&
+      (github.event_name == 'merge_group' ||
+      (github.event_name == 'pull_request' && needs.check-rn-e2e-affected.outputs.unaffected == 'false'))
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 60
     strategy:
