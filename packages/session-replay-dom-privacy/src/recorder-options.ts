@@ -2,10 +2,7 @@ import { PrivacyConfig } from './types';
 import { maskFn, maskAttributeFn } from './policy';
 
 export const getBlockSelectors = (config?: PrivacyConfig): string => {
-  const configured = config?.blockSelector;
-  return (typeof configured === 'string' ? (configured ? [configured] : []) : configured || [])
-    .concat('[data-amp-block]')
-    .join(',');
+  return ([] as string[]).concat(config?.blockSelector || [], '[data-amp-block]').join(',');
 };
 
 export const getMaskTextSelectors = (config: PrivacyConfig = {}, _url?: string): string => {
