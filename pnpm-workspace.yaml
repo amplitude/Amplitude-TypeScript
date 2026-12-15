@@ -5,6 +5,8 @@ packages:
   - examples/unified/react-native-app
 
 overrides:
+  cross-spawn@6: 6.0.10
+  cross-spawn@7: 7.1.2
   # Vite bundles launch-editor; keep its Windows command-injection fixes.
   vite@7: ^7.3.7
   typescript: ^4.9.4
