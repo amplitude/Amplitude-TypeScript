@@ -20,6 +20,9 @@ overrides:
   js-yaml@4: ^4.3.2
   '@babel/plugin-transform-modules-systemjs@7': ^7.29.8
   node-forge@1: ^1.4.2
+  ws@6: ^6.2.7
+  ws@7: ^7.5.14
+  ws@8: ^8.23.0
   follow-redirects@1: ^1.16.2
   fast-xml-parser@4: ^4.5.7
   metro-babel-transformer: 0.81.5
