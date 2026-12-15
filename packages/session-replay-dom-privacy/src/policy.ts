@@ -63,10 +63,8 @@ export const getEffectiveMaskLevel = (url: string | undefined, config: PrivacyCo
 const closestAcrossRoots = (element: Element, selector: string): Element | null => {
   const match = element.closest(selector);
   if (match) return match;
-  const root = element.getRootNode();
-  return root.nodeType === 11 && (root as ShadowRoot).host
-    ? closestAcrossRoots((root as ShadowRoot).host, selector)
-    : null;
+  const root = element.getRootNode() as ShadowRoot;
+  return root.nodeType === 11 && root.host ? closestAcrossRoots(root.host, selector) : null;
 };
 
 type MaskDecision = 'explicit' | 'level' | 'none';
@@ -89,7 +87,7 @@ const getMaskDecision = (
     }
 
     // Config has override for mask
-    const shouldMask = (config.maskSelector ?? []).some((selector) => closestAcrossRoots(element, selector));
+    const shouldMask = (config.maskSelector || []).some((selector) => closestAcrossRoots(element, selector));
     if (shouldMask) {
       return 'explicit';
     }
@@ -101,7 +99,7 @@ const getMaskDecision = (
 
     // Here we are probably sent an element, but we want to match if they have a
     // parent with an unmask selector.
-    const shouldUnmask = (config.unmaskSelector ?? []).some((selector) => closestAcrossRoots(element, selector));
+    const shouldUnmask = (config.unmaskSelector || []).some((selector) => closestAcrossRoots(element, selector));
     if (shouldUnmask) {
       return 'none';
     }

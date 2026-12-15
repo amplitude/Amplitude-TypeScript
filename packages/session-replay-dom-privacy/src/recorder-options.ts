@@ -1,27 +1,22 @@
 import { PrivacyConfig } from './types';
-import { getEffectiveMaskLevel, maskFn, maskAttributeFn } from './policy';
+import { maskFn, maskAttributeFn } from './policy';
 
 export const getBlockSelectors = (config?: PrivacyConfig): string => {
   const configured = config?.blockSelector;
-  const selectors = typeof configured === 'string' ? (configured ? [configured] : []) : configured ?? [];
-  return [...selectors, '[data-amp-block]'].join(',');
+  return (typeof configured === 'string' ? (configured ? [configured] : []) : configured || [])
+    .concat('[data-amp-block]')
+    .join(',');
 };
 
-export const getMaskTextSelectors = (config?: PrivacyConfig, url?: string): string => {
-  // rrweb selects which text reaches the callback at recorder startup. Include all
-  // text if any route can require conservative masking; callbacks resolve the URL dynamically.
+export const getMaskTextSelectors = (config: PrivacyConfig = {}, _url?: string): string => {
+  // The callback evaluates URLs dynamically. A conservative rule anywhere requires all text.
   if (
-    config &&
-    (getEffectiveMaskLevel(url, config) === 'conservative' ||
-      config.defaultMaskLevel === 'conservative' ||
-      config.urlMaskLevels?.some((rule) => rule.maskLevel === 'conservative'))
+    config.defaultMaskLevel === 'conservative' ||
+    config.urlMaskLevels?.some((rule) => rule.maskLevel === 'conservative')
   )
     return '*';
-  return [
-    ...(config?.maskSelector ?? []),
-    '[data-amp-mask]',
-    '[contenteditable]:not([contenteditable="false" i])',
-  ].join(',');
+  // The callback checks the nearest editing host, including nested non-editable regions.
+  return (config.maskSelector || []).concat('[data-amp-mask]', '[contenteditable]').join(',');
 };
 
 /** Lifecycle and URL observation belong to the caller. Replace the recorder when policy changes. */
