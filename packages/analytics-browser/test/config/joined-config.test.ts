@@ -74,7 +74,9 @@ describe('joined-config', () => {
         updateBrowserConfigWithRemoteConfig({ autocapture: false }, localConfig, initial);
         expect(localConfig.autocapture).toBe(false);
         updateBrowserConfigWithRemoteConfig({ autocapture: true }, localConfig, initial);
-        expect(localConfig.autocapture).toMatchObject({ [key]: local, networkTracking: true });
+        expect(localConfig.autocapture).toMatchObject({ [key]: local, networkTracking: true, pageUrlEnrichment: true });
+        const merged = localConfig.autocapture;
+        expect(merged[key]).not.toBe(local);
       });
     });
 
@@ -88,9 +90,10 @@ describe('joined-config', () => {
     });
 
     test('keeps explicit network opt-out with boolean and object updates', () => {
-      localConfig.autocapture = { networkTracking: false };
+      localConfig.autocapture = { networkTracking: false, engagedTimeTracking: true };
       updateBrowserConfigWithRemoteConfig({ autocapture: true }, localConfig);
       expect(localConfig.autocapture).toMatchObject({ networkTracking: false });
+      expect(localConfig.autocapture).not.toHaveProperty('engagedTimeTracking');
     });
 
     test('keeps remote filters when local options contain other settings', () => {

@@ -6,7 +6,6 @@ import {
   EngagedTimeOptions,
   RemoteConfig,
   NetworkTrackingOptionsRemoteConfig,
-  safeJsonStringify,
   translateRemoteConfigToLocal,
   mergeUrls,
   transformNetworkTrackingRemoteConfig,
@@ -40,20 +39,32 @@ function mergeInteractions<T extends ElementInteractionsOptions>(
   local: T | boolean | undefined,
   remote: T | boolean,
 ): T | boolean {
-  if (!local || typeof local !== 'object' || remote === false) return remote;
-  if (remote === true) return local;
+  if (!local || typeof local !== 'object' || !remote) return remote;
+  // The plugins normalize their options in place. Keep the init snapshot independent.
+  if (remote === true) return { ...local };
   const merged = { ...local, ...remote };
   // The plugin caps the mask list, so local entries must come first.
   if (local.maskTextRegex) {
-    merged.maskTextRegex = local.maskTextRegex.concat(remote.maskTextRegex ?? []);
+    merged.maskTextRegex = local.maskTextRegex.concat(remote.maskTextRegex || []);
   }
   if (local.pageUrlExcludelist) {
-    merged.pageUrlExcludelist = local.pageUrlExcludelist.concat(remote.pageUrlExcludelist ?? []);
+    merged.pageUrlExcludelist = local.pageUrlExcludelist.concat(remote.pageUrlExcludelist || []);
   }
   if (local.shouldTrackEventResolver) merged.shouldTrackEventResolver = local.shouldTrackEventResolver;
   if (local.dataAttributePrefix !== undefined) merged.dataAttributePrefix = local.dataAttributePrefix;
   return merged;
 }
+
+const interactionDefaults = (enabled: boolean): AutocaptureOptions => ({
+  attribution: enabled,
+  fileDownloads: enabled,
+  formInteractions: enabled,
+  pageViews: enabled,
+  sessions: enabled,
+  webVitals: enabled,
+  elementInteractions: enabled,
+  frustrationInteractions: enabled,
+});
 
 /**
  * Updates the browser config in place by applying remote configuration settings.
@@ -76,117 +87,53 @@ export function updateBrowserConfigWithRemoteConfig(
   translateRemoteConfigToLocal(remoteConfig);
 
   try {
-    browserConfig.loggerProvider.debug(
-      'Update browser config with remote configuration:',
-      safeJsonStringify(remoteConfig),
-    );
-
-    // type cast error will be thrown if remoteConfig is not a valid RemoteConfigBrowserSDK
-    // and it will be caught by the try-catch block
     const typedRemoteConfig = remoteConfig as RemoteConfigBrowserSDK;
 
-    // merge remoteConfig.autocapture and browserConfig.autocapture
-    // if a field is in remoteConfig.autocapture, use that value
-    // if a field is not in remoteConfig.autocapture, use the value from browserConfig.autocapture
-    if (typedRemoteConfig && 'autocapture' in typedRemoteConfig) {
-      const local = typeof initialAutocapture === 'object' ? initialAutocapture : undefined;
-      if (typeof typedRemoteConfig.autocapture === 'boolean') {
-        const enabled = typedRemoteConfig.autocapture;
-        browserConfig.autocapture =
-          enabled &&
-          local &&
-          (typeof local.elementInteractions === 'object' ||
-            typeof local.frustrationInteractions === 'object' ||
-            local.networkTracking === false)
-            ? {
-                attribution: true,
-                fileDownloads: true,
-                formInteractions: true,
-                pageViews: true,
-                sessions: true,
-                webVitals: true,
-                elementInteractions: mergeInteractions(local.elementInteractions, true),
-                frustrationInteractions: mergeInteractions(local.frustrationInteractions, true),
-                networkTracking: local.networkTracking !== false,
-              }
-            : enabled;
-      }
+    if ('autocapture' in typedRemoteConfig) {
+      const local = typeof initialAutocapture === 'object' ? initialAutocapture : {};
+      const incoming = typedRemoteConfig.autocapture;
+      const current = incoming === true ? {} : browserConfig.autocapture;
+      // Expand a global enable only when there are local settings to carry forward.
+      const remote: AutocaptureOptionsRemoteConfig | boolean | undefined =
+        incoming === true &&
+        (local.elementInteractions || local.frustrationInteractions || local.networkTracking === false)
+          ? { ...interactionDefaults(true), pageUrlEnrichment: true, networkTracking: true }
+          : incoming;
 
-      if (typeof typedRemoteConfig.autocapture === 'object' && typedRemoteConfig.autocapture !== null) {
-        const transformedAutocaptureRemoteConfig = { ...typedRemoteConfig.autocapture };
-
-        if (browserConfig.autocapture === undefined) {
-          browserConfig.autocapture = typedRemoteConfig.autocapture;
-        }
-
-        // Handle Element Interactions config initialization
-        if (
-          typeof typedRemoteConfig.autocapture.elementInteractions === 'object' &&
-          typedRemoteConfig.autocapture.elementInteractions !== null &&
-          typedRemoteConfig.autocapture.elementInteractions.pageUrlAllowlistRegex?.length
-        ) {
-          transformedAutocaptureRemoteConfig.elementInteractions = {
-            ...typedRemoteConfig.autocapture.elementInteractions,
-          };
-          const transformedRcElementInteractions = transformedAutocaptureRemoteConfig.elementInteractions;
-
-          // combine exact allow list and regex allow list into just 'pageUrlAllowlist'
-          const exactAllowList = transformedRcElementInteractions.pageUrlAllowlist ?? [];
-          const urlsRegex = typedRemoteConfig.autocapture.elementInteractions.pageUrlAllowlistRegex;
-          transformedRcElementInteractions.pageUrlAllowlist = mergeUrls(
-            exactAllowList,
-            urlsRegex,
-            browserConfig.loggerProvider,
-          );
-
-          // clean up the regex allow list
-          delete transformedRcElementInteractions.pageUrlAllowlistRegex;
-        }
-
-        // Handle Network Tracking config initialization
-        const transformedNetworkTracking = transformNetworkTrackingRemoteConfig(
-          typedRemoteConfig.autocapture.networkTracking,
-          browserConfig.loggerProvider,
-        );
-        if (transformedNetworkTracking) {
-          transformedAutocaptureRemoteConfig.networkTracking = transformedNetworkTracking;
-        }
-
-        const { elementInteractions, frustrationInteractions } = transformedAutocaptureRemoteConfig;
+      if (typeof remote === 'boolean') {
+        browserConfig.autocapture = remote;
+      } else if (remote) {
+        const options = { ...remote };
+        const { frustrationInteractions } = options;
+        let { elementInteractions } = options;
         if (elementInteractions !== undefined) {
-          transformedAutocaptureRemoteConfig.elementInteractions = mergeInteractions(
-            local?.elementInteractions,
-            elementInteractions,
-          );
+          if (
+            typeof elementInteractions === 'object' &&
+            elementInteractions &&
+            elementInteractions.pageUrlAllowlistRegex?.length
+          ) {
+            const { pageUrlAllowlistRegex, pageUrlAllowlist = [] } = elementInteractions;
+            elementInteractions = {
+              ...elementInteractions,
+              pageUrlAllowlist: mergeUrls(pageUrlAllowlist, pageUrlAllowlistRegex, browserConfig.loggerProvider),
+            };
+            delete elementInteractions.pageUrlAllowlistRegex;
+          }
+          options.elementInteractions = mergeInteractions(local.elementInteractions, elementInteractions);
         }
         if (frustrationInteractions !== undefined) {
-          transformedAutocaptureRemoteConfig.frustrationInteractions = mergeInteractions(
-            local?.frustrationInteractions,
-            frustrationInteractions,
-          );
+          options.frustrationInteractions = mergeInteractions(local.frustrationInteractions, frustrationInteractions);
         }
-        if (local?.networkTracking === false) transformedAutocaptureRemoteConfig.networkTracking = false;
-
-        if (typeof browserConfig.autocapture === 'boolean') {
-          browserConfig.autocapture = {
-            attribution: browserConfig.autocapture,
-            fileDownloads: browserConfig.autocapture,
-            formInteractions: browserConfig.autocapture,
-            pageViews: browserConfig.autocapture,
-            sessions: browserConfig.autocapture,
-            elementInteractions: browserConfig.autocapture,
-            webVitals: browserConfig.autocapture,
-            frustrationInteractions: browserConfig.autocapture,
-            ...transformedAutocaptureRemoteConfig,
-          };
+        if (local.networkTracking === false) {
+          options.networkTracking = false;
+        } else {
+          const network = transformNetworkTrackingRemoteConfig(options.networkTracking, browserConfig.loggerProvider);
+          if (network) options.networkTracking = network;
         }
-
-        if (typeof browserConfig.autocapture === 'object') {
-          browserConfig.autocapture = {
-            ...browserConfig.autocapture,
-            ...transformedAutocaptureRemoteConfig,
-          };
-        }
+        browserConfig.autocapture = {
+          ...(typeof current === 'boolean' ? interactionDefaults(current) : current),
+          ...options,
+        };
       }
 
       // Override default tracking options if autocapture is updated by remote config
@@ -200,8 +147,6 @@ export function updateBrowserConfigWithRemoteConfig(
         browserConfig.customEnrichment = typedRemoteConfig.customEnrichment;
       }
     }
-
-    browserConfig.loggerProvider.debug('Browser config after remote config update:', safeJsonStringify(browserConfig));
   } catch (e) {
     browserConfig.loggerProvider.error('Failed to apply remote configuration because of error: ', e);
   }

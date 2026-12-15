@@ -318,8 +318,11 @@ describe('browser-client', () => {
         fetchRemoteConfig: true,
         autocapture: { elementInteractions: options, frustrationInteractions: options, networkTracking: false },
       }).promise;
-      expect(interactions.mock.calls[0][0]).toEqual(options);
-      expect(frustration.mock.calls[0][0]).toEqual(options);
+      expect(interactions.mock.calls[0][0]).toMatchObject(options);
+      expect(frustration.mock.calls[0][0]).toMatchObject(options);
+      expect(interactions.mock.calls[0][0]).not.toBe(options);
+      expect(frustration.mock.calls[0][0]).not.toBe(options);
+      expect(options).not.toHaveProperty('cssSelectorAllowlist');
       expect(network).not.toHaveBeenCalled();
     });
 

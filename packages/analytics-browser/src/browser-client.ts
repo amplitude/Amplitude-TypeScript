@@ -7,9 +7,7 @@ import {
   IRemoteConfigClient,
   RemoteConfigClient,
   RemoteConfig,
-  Source,
   DiagnosticsClient,
-  safeJsonStringify,
   AttributionOptions,
   ServerZoneType,
   ILogger,
@@ -256,40 +254,22 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
 
         // Fetch diagnostics config first to get sample rate
         await new Promise<void>((resolve) => {
-          // Disable coverage for this line because remote config client will always be defined in this case.
-          // istanbul ignore next
-          remoteConfigClient?.subscribe(
-            'configs.diagnostics.browserSDK',
-            'all',
-            (remoteConfig: RemoteConfig | null, source: Source, lastFetch: Date) => {
-              loggerProvider.debug(
-                'Diagnostics remote configuration received:',
-                safeJsonStringify(
-                  {
-                    remoteConfig,
-                    source,
-                    lastFetch,
-                  },
-                  null,
-                  2,
-                ),
-              );
-              if (remoteConfig) {
-                // Validate and set sampleRate (must be a valid number)
-                const sampleRate = remoteConfig.sampleRate as number;
-                if (typeof sampleRate === 'number' && !isNaN(sampleRate)) {
-                  this.diagnosticsSampleRate = sampleRate;
-                }
-
-                // Validate and set enabled (must be a boolean)
-                const enabled = remoteConfig.enabled as boolean;
-                if (typeof enabled === 'boolean') {
-                  this.enableDiagnostics = enabled;
-                }
+          remoteConfigClient.subscribe('configs.diagnostics.browserSDK', 'all', (remoteConfig: RemoteConfig | null) => {
+            if (remoteConfig) {
+              // Validate and set sampleRate (must be a valid number)
+              const sampleRate = remoteConfig.sampleRate as number;
+              if (typeof sampleRate === 'number' && !isNaN(sampleRate)) {
+                this.diagnosticsSampleRate = sampleRate;
               }
-              resolve();
-            },
-          );
+
+              // Validate and set enabled (must be a boolean)
+              const enabled = remoteConfig.enabled as boolean;
+              if (typeof enabled === 'boolean') {
+                this.enableDiagnostics = enabled;
+              }
+            }
+            resolve();
+          });
         });
 
         return remoteConfigClient;
@@ -299,27 +279,11 @@ export class AmplitudeBrowser extends AmplitudeBrowserLite implements BrowserCli
         // Cache and network callbacks update the same options. Keep the original local rules.
         const localAutocapture = browserOptions.autocapture ?? {};
         await new Promise<void>((resolve) => {
-          // Disable coverage for this line because remote config client will always be defined in this case.
-          // istanbul ignore next
-          remoteConfigClient?.subscribe(
+          remoteConfigClient.subscribe(
             'configs.analyticsSDK.browserSDK',
             'all',
-            (remoteConfig: RemoteConfig | null, source: Source, lastFetch: Date) => {
-              browserOptions.loggerProvider?.debug(
-                'Remote configuration received:',
-                safeJsonStringify(
-                  {
-                    remoteConfig,
-                    source,
-                    lastFetch,
-                  },
-                  null,
-                  2,
-                ),
-              );
-              if (remoteConfig) {
-                updateBrowserConfigWithRemoteConfig(remoteConfig, browserOptions, localAutocapture);
-              }
+            (remoteConfig: RemoteConfig | null) => {
+              updateBrowserConfigWithRemoteConfig(remoteConfig, browserOptions, localAutocapture);
               // Resolve the promise on first callback (initial config)
               resolve();
             },

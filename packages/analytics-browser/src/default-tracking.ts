@@ -67,48 +67,21 @@ export const isSessionTrackingEnabled = (autocapture: AutocaptureOptions | boole
 export const isPageUrlEnrichmentEnabled = (autocapture: AutocaptureOptions | boolean | undefined) =>
   isTrackingEnabled(autocapture, 'pageUrlEnrichment');
 
-/**
- * Returns true if
- * 1. if autocapture.networkTracking === true
- * 2. if autocapture.networkTracking === object
- * otherwise returns false
- */
-export const isNetworkTrackingEnabled = (autocapture: AutocaptureOptions | boolean | undefined) => {
-  if (typeof autocapture === 'boolean') {
-    return autocapture;
-  }
-
-  if (
-    typeof autocapture === 'object' &&
-    (autocapture.networkTracking === true || typeof autocapture.networkTracking === 'object')
-  ) {
-    return true;
-  }
-
-  return false;
+/** These features opt in through a global enable, a feature toggle, or feature options. */
+const isInteractionEnabled = (
+  autocapture: AutocaptureOptions | boolean | undefined,
+  key: 'elementInteractions' | 'frustrationInteractions' | 'networkTracking',
+): boolean => {
+  if (typeof autocapture === 'boolean') return autocapture;
+  const value = autocapture?.[key];
+  return value === true || typeof value === 'object';
 };
 
-/**
- * Returns true if
- * 1. autocapture === true
- * 2. if autocapture.elementInteractions === true
- * 3. if autocapture.elementInteractions === object
- * otherwise returns false
- */
-export const isElementInteractionsEnabled = (autocapture: AutocaptureOptions | boolean | undefined): boolean => {
-  if (typeof autocapture === 'boolean') {
-    return autocapture;
-  }
+export const isNetworkTrackingEnabled = (autocapture: AutocaptureOptions | boolean | undefined) =>
+  isInteractionEnabled(autocapture, 'networkTracking');
 
-  if (
-    typeof autocapture === 'object' &&
-    (autocapture.elementInteractions === true || typeof autocapture.elementInteractions === 'object')
-  ) {
-    return true;
-  }
-
-  return false;
-};
+export const isElementInteractionsEnabled = (autocapture: AutocaptureOptions | boolean | undefined) =>
+  isInteractionEnabled(autocapture, 'elementInteractions');
 
 /**
  * Returns true if
@@ -149,20 +122,8 @@ export const getWebVitalsConfig = (config: BrowserOptions): WebVitalsOptions | u
   return undefined;
 };
 
-export const isFrustrationInteractionsEnabled = (autocapture: AutocaptureOptions | boolean | undefined): boolean => {
-  if (typeof autocapture === 'boolean') {
-    return autocapture;
-  }
-
-  if (
-    typeof autocapture === 'object' &&
-    (autocapture.frustrationInteractions === true || typeof autocapture.frustrationInteractions === 'object')
-  ) {
-    return true;
-  }
-
-  return false;
-};
+export const isFrustrationInteractionsEnabled = (autocapture: AutocaptureOptions | boolean | undefined): boolean =>
+  isInteractionEnabled(autocapture, 'frustrationInteractions');
 
 export const isPerformanceTrackingEnabled = (autocapture: AutocaptureOptions | boolean | undefined): boolean => {
   if (
@@ -206,27 +167,15 @@ export const isCustomEnrichmentEnabled = (customEnrichment: boolean | CustomEnri
 };
 
 export const getElementInteractionsConfig = (config: BrowserOptions): ElementInteractionsOptions | undefined => {
-  if (
-    isElementInteractionsEnabled(config.autocapture) &&
-    typeof config.autocapture === 'object' &&
-    typeof config.autocapture.elementInteractions === 'object'
-  ) {
-    return config.autocapture.elementInteractions;
-  }
-  return undefined;
+  const value = typeof config.autocapture === 'object' && config.autocapture.elementInteractions;
+  return typeof value === 'object' ? value : undefined;
 };
 
 export const getFrustrationInteractionsConfig = (
   config: BrowserOptions,
 ): FrustrationInteractionsOptions | undefined => {
-  if (
-    isFrustrationInteractionsEnabled(config.autocapture) &&
-    typeof config.autocapture === 'object' &&
-    typeof config.autocapture.frustrationInteractions === 'object'
-  ) {
-    return config.autocapture.frustrationInteractions;
-  }
-  return undefined;
+  const value = typeof config.autocapture === 'object' && config.autocapture.frustrationInteractions;
+  return typeof value === 'object' ? value : undefined;
 };
 
 export const getNetworkTrackingConfig = (config: BrowserOptions): NetworkTrackingOptions | undefined => {
