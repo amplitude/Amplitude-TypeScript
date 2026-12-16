@@ -415,7 +415,7 @@ The SDK can capture network requests made via `fetch` and include them as events
 
 Enable network capture via remote configuration by setting `sr_logging_config.network.enabled: true`. No code changes are required beyond the standard SDK initialization.
 
-For new recordings, the Network tab shows only request and response headers on the [Analytics `SAFE_HEADERS` list](../analytics-core/src/types/constants.ts), excluding `FORBIDDEN_HEADERS` (`authorization`, `cookie`, `set-cookie`). Header names are case-insensitive. The SDK records the URL path and query names, replaces every query value with `***` (for example, `/search?q=***&q=***`), and omits fragments. This does not change the page's request or existing recordings.
+For new recordings, the Network tab shows only request and response headers on the [Analytics `SAFE_HEADERS` list](../analytics-core/src/types/constants.ts), excluding `FORBIDDEN_HEADERS` (`authorization`, `cookie`, `set-cookie`). Header names are case-insensitive. The SDK records the URL path and query names, replaces every query value with `***` (for example, `/search?q=***&q=***`), and omits URL user information and fragments. This does not change the page's request or existing recordings.
 
 ### Capturing request and response bodies
 
@@ -462,7 +462,7 @@ With any nonempty list, only successfully filtered JSON objects and arrays are c
 | `requestBody` | `string` | Request body (if body capture enabled) |
 | `responseBody` | `string` | Response body (if body capture enabled) |
 | `responseBodyStatus` | `string` | `'captured'`, `'truncated'`, `'skipped_binary'`, or `'error'` |
-| `error` | `object` | Error name and message if the request failed |
+| `error` | `object` | Error name and a generic `Failed to fetch` message. The caller receives the original rejection. |
 
 ## Releasing a Prerelease
 

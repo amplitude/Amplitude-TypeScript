@@ -913,6 +913,54 @@ describe('createEventsManager', () => {
       );
     });
 
+    test.each(['split', 'flush'])(
+      'settles a pending IDB %s against its original store after fallback',
+      async (operation) => {
+        const batch = { events: [mockEventString], sequenceId: 7, sessionId: 123 };
+        (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([]);
+        (mockIDBStore.addEventToCurrentSequence as jest.Mock).mockResolvedValue(batch);
+        (mockIDBStore.storeCurrentSequence as jest.Mock).mockResolvedValue(batch);
+        const manager = await createEventsManager<'replay'>({ config, type: 'replay', storeType: 'idb' });
+        const context = { sessionId: 123, deviceId: 'device' };
+        if (operation === 'split') {
+          manager.addEvent({ ...context, event: { type: 'replay', data: mockEventString } });
+        } else {
+          manager.sendCurrentSequenceEvents(context);
+        }
+        // Change stores before the pending operation's promise callback runs.
+        capturedOnPersistentFailure?.();
+        await Promise.resolve();
+
+        const send = manager.trackDestination.sendEventsList as jest.Mock;
+        expect(send).toHaveBeenCalledTimes(1);
+        const { onComplete, onRetryExhausted } = send.mock.calls[0][0];
+        await onComplete();
+        await onRetryExhausted();
+        expect(mockIDBStore.cleanUpSessionEventsStore).toHaveBeenCalledWith(123, 7);
+        expect(mockIDBStore.markRetryExhausted).toHaveBeenCalledWith(123, 7);
+      },
+    );
+
+    test('cleans up a gated IDB split against its original store after fallback', async () => {
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([]);
+      (mockIDBStore.addEventToCurrentSequence as jest.Mock).mockResolvedValue({
+        events: [mockEventString],
+        sequenceId: 7,
+        sessionId: 123,
+      });
+      const manager = await createEventsManager<'replay'>({
+        config,
+        type: 'replay',
+        storeType: 'idb',
+        getSendDecision: () => 'hold',
+      });
+      manager.addEvent({ sessionId: 123, deviceId: 'device', event: { type: 'replay', data: mockEventString } });
+      capturedOnPersistentFailure?.();
+      await Promise.resolve();
+      expect(mockIDBStore.cleanUpSessionEventsStore).toHaveBeenCalledWith(123, 7);
+      expect(manager.trackDestination.sendEventsList).not.toHaveBeenCalled();
+    });
+
     test('a batch sent before the fallback still cleans up its IDB record, not a memory-store one', async () => {
       (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValueOnce([
         { events: [mockEventString], sequenceId: 1, sessionId: 123 },

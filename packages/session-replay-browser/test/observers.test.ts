@@ -82,6 +82,18 @@ describe('NetworkObservers', () => {
       expect(url.search).toBe('?id=one');
     });
 
+    it.each([
+      ['https://sample@example.test/items?item=one', 'https://example.test/items?item=***'],
+      ['//:sample@example.test:8443/items', 'https://example.test:8443/items'],
+      ['../users/@team', '../users/@team'],
+    ])('records a path without userinfo for %s', async (url, expected) => {
+      mockFetch.mockResolvedValue(new Response());
+      networkObservers.start(callback);
+      await globalScope.fetch(url);
+      expect(mockFetch).toHaveBeenCalledWith(url, undefined);
+      expect(events[0].url).toBe(expected);
+    });
+
     it('skips configured track prefixes before masking a URL', async () => {
       const url = 'https://example.test/track?custom=one';
       const response = new Response();
@@ -94,6 +106,8 @@ describe('NetworkObservers', () => {
 
     it.each([
       ['https://[invalid?name=value', 'https://[invalid', headerFields],
+      ['https://sample@[invalid?name=value', '', headerFields],
+      ['https://sample@example.test/items?name=%zz', 'https://example.test/items', headerFields],
       ['/items?name=%zz', '/items', headerFields],
       ['/items?name=value', '/items', { 'invalid header': 'test' }],
     ] as const)('omits query and headers on metadata failure for %s', async (url, path, headers) => {
@@ -146,13 +160,18 @@ describe('NetworkObservers', () => {
   });
 
   describe('failed requests', () => {
-    it('preserves the original rejection without copying its query into the event', async () => {
-      const url = '/items?id=sample';
+    it.each([
+      ['/items?id=sample', '/items?id=***'],
+      ['/items#sample', '/items'],
+      ['https://sample@example.test/items', 'https://example.test/items'],
+      ['https://sample@[invalid', ''],
+    ])('returns the original rejection without recording the raw URL for %s', async (url, expected) => {
       const error = new TypeError(`Failed to fetch ${url}`);
       mockFetch.mockRejectedValue(error);
       networkObservers.start(callback);
       await expect(globalScope.fetch(url, { headers: { Cookie: 'omitted' } })).rejects.toBe(error);
-      expect(events[0].url).toBe('/items?id=***');
+      expect(events[0].url).toBe(expected);
+      expect(events[0].error).toEqual({ name: 'TypeError', message: 'Failed to fetch' });
       expect(JSON.stringify(events)).not.toMatch(/sample|omitted/);
     });
 
@@ -177,17 +196,17 @@ describe('NetworkObservers', () => {
       expect(events[0].duration).toBeGreaterThanOrEqual(0);
     });
 
-    it('should handle non-Error throws', async () => {
-      mockFetch.mockRejectedValue('string error');
+    it.each(['string error', null])('should handle non-Error throws: %p', async (reason) => {
+      mockFetch.mockRejectedValue(reason);
 
       networkObservers.start(callback);
 
-      await expect(globalScope.fetch('https://api.example.com/data')).rejects.toBe('string error');
+      await expect(globalScope.fetch('https://api.example.com/data')).rejects.toBe(reason);
 
       expect(events).toHaveLength(1);
       expect(events[0].error).toEqual({
         name: 'UnknownError',
-        message: 'An unknown error occurred',
+        message: 'Failed to fetch',
       });
     });
   });

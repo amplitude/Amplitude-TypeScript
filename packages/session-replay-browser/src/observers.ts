@@ -51,9 +51,7 @@ function captureHeaders(headers: Headers): Record<string, string> {
   return captured;
 }
 
-function captureUrl(url: string, path: string): string {
-  // Validate against a fixed base, but keep relative paths relative and omit fragments.
-  const parsed = new URL(url, 'https://example.invalid');
+function captureUrl(parsed: URL, path: string): string {
   if (!parsed.search) return path;
   // URLSearchParams tolerates invalid escapes; omit the query in that case.
   decodeURIComponent(parsed.search);
@@ -112,7 +110,9 @@ export class NetworkObservers {
       const rawUrl = request ? request.url : String(input);
       if (ignoredUrls.some((prefix) => rawUrl.startsWith(prefix))) return originalFetch(input, init);
 
-      const path = rawUrl.split(/[?#]/, 1)[0];
+      const rawPath = rawUrl.split(/[?#]/, 1)[0];
+      // Until parsing succeeds, an @ could be part of the URL's userinfo.
+      let path = rawPath.includes('@') ? '' : rawPath;
       const requestEvent: NetworkRequestEvent = {
         timestamp: startTime,
         type: 'fetch',
@@ -121,13 +121,16 @@ export class NetworkObservers {
       };
       let captureResponseHeaders = false;
       try {
-        const url = captureUrl(rawUrl, path);
+        const parsed = new URL(rawUrl, 'https://example.invalid');
+        // Keep relative paths relative, but never copy userinfo into a recorded URL.
+        path = parsed.username || parsed.password ? parsed.origin + parsed.pathname : rawPath;
+        const url = captureUrl(parsed, path);
         const headers = init?.headers || request?.headers;
         if (headers) requestEvent.requestHeaders = captureHeaders(new Headers(headers));
         requestEvent.url = url;
         captureResponseHeaders = true;
       } catch {
-        // Leave only the path if the request metadata cannot be parsed.
+        requestEvent.url = path;
       }
 
       const {
@@ -185,9 +188,9 @@ export class NetworkObservers {
         (error: Error) => {
           requestEvent.duration = Date.now() - startTime;
           requestEvent.error = {
-            name: error.name || 'UnknownError',
+            name: error?.name || 'UnknownError',
             // A rejected fetch can echo the original URL in its error message.
-            message: rawUrl.includes('?') ? 'Failed to fetch' : error.message || 'An unknown error occurred',
+            message: 'Failed to fetch',
           };
           this.notifyEvent(requestEvent);
           throw error;
