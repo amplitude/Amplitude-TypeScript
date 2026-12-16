@@ -11,6 +11,11 @@ trustPolicyExclude:
 blockExoticSubdeps: true
 
 overrides:
+  # Execa 0.8 uses cross-spawn 5, which has no patched release.
+  cross-spawn@5: 6.0.10
+  cross-spawn@6: 6.0.10
+  cross-spawn@7: 7.1.2
+  websocket-driver@<0.8.3: 0.8.3
   svgo@2: ^2.8.4
   ws@7: ^7.5.14
   ws@8: ^8.23.0
