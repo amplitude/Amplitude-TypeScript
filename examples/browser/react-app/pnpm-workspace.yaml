@@ -11,6 +11,8 @@ trustPolicyExclude:
 blockExoticSubdeps: true
 
 overrides:
+  cross-spawn@7: 7.1.2
+  websocket-driver@<0.8.3: 0.8.3
   js-yaml@3: ^3.15.2
   js-yaml@4: ^4.3.2
   svgo@2: ^2.8.4
