@@ -1,0 +1,30 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -6579,5 +6579,5 @@
+     files.map((f) => `./${f}`)
+   );
+-  const tarFilePath = await temp_write_default(stream3, getTarballName(pkg2));
++  const tarFilePath = await temp_write_default(require("node:stream").Readable.fromWeb(stream3), getTarballName(pkg2));
+   const packed = await getPacked(pkg2, tarFilePath);
+   await runLifecycle(pkg2, "postpack", opts);
+diff --git a/dist/commands/publish/index.js b/dist/commands/publish/index.js
+--- a/dist/commands/publish/index.js
++++ b/dist/commands/publish/index.js
+@@ -6026,5 +6026,5 @@
+     files.map((f) => `./${f}`)
+   );
+-  const tarFilePath = await temp_write_default(stream3, getTarballName(pkg));
++  const tarFilePath = await temp_write_default(require("node:stream").Readable.fromWeb(stream3), getTarballName(pkg));
+   const packed = await getPacked(pkg, tarFilePath);
+   await runLifecycle(pkg, "postpack", opts);
+diff --git a/dist/commands/publish/command.js b/dist/commands/publish/command.js
+--- a/dist/commands/publish/command.js
++++ b/dist/commands/publish/command.js
+@@ -6026,5 +6026,5 @@
+     files.map((f) => `./${f}`)
+   );
+-  const tarFilePath = await temp_write_default(stream3, getTarballName(pkg));
++  const tarFilePath = await temp_write_default(require("node:stream").Readable.fromWeb(stream3), getTarballName(pkg));
+   const packed = await getPacked(pkg, tarFilePath);
+   await runLifecycle(pkg, "postpack", opts);

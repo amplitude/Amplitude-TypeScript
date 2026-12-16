@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route, NavLink, useNavigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, NavLink, useNavigate, useParams } from 'react-router';
 import * as amplitude from '@amplitude/analytics-browser';
 import * as sessionReplay from '@amplitude/plugin-session-replay-browser';
 

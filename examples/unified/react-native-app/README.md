@@ -76,10 +76,11 @@ The last command prints the React Native configuration. Its `dependencies` secti
 - `@amplitude/plugin-session-replay-react-native`
 - `@react-native-async-storage/async-storage`
 
-For iOS, install pods after activating the repository's Ruby version and a UTF-8 locale:
+For iOS, use Ruby 3.2 or later and a UTF-8 locale. The ActiveSupport override requires Bundler 4.1.
 
 ```sh
 cd examples/unified/react-native-app/ios
+gem install bundler -v 4.1.2
 bundle install
 bundle exec pod install
 ```

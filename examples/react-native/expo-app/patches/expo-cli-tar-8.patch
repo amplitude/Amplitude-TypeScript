@@ -1,0 +1,35 @@
+diff --git a/build/src/utils/npm.js b/build/src/utils/npm.js
+--- a/build/src/utils/npm.js
++++ b/build/src/utils/npm.js
+@@ -61,5 +61,5 @@
+ }
+ function _tar() {
+-    const data = /*#__PURE__*/ _interopRequireDefault(require("tar"));
++    const data = /*#__PURE__*/ require("tar");
+     _tar = function() {
+         return data;
+@@ -171,5 +171,6 @@
+         hash.update(chunk);
+     });
+-    await pipeline(stream, transformStream, _tar().default.extract({
++    await pipeline(stream, transformStream, async (input)=>_tar().extract({
++        input,
+         cwd,
+         filter,
+diff --git a/build/src/utils/tar.js b/build/src/utils/tar.js
+--- a/build/src/utils/tar.js
++++ b/build/src/utils/tar.js
+@@ -15,5 +15,5 @@
+ }
+ function _tar() {
+-    const data = /*#__PURE__*/ _interopRequireDefault(require("tar"));
++    const data = /*#__PURE__*/ require("tar");
+     _tar = function() {
+         return data;
+@@ -87,5 +87,5 @@
+     // tar node module has previously had problems with big files, and seems to
+     // be slower, so only use it as a backup.
+-    await _tar().default.extract({
++    await _tar().extract({
+         file: input,
+         cwd: output
