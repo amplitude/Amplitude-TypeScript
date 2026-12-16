@@ -123,19 +123,16 @@ export function listenForParentSignals(callbacks: {
     return () => undefined;
   }
 
-  const { allowedParentOrigins, coordinateChildren = true } = callbacks;
+  const { allowedParentOrigins, coordinateChildren = true, startOnSetup } = callbacks;
+  const checkParent = allowedParentOrigins !== undefined;
   // Scope a self-start to this listener. A late reply after stop/re-init is not
   // authorization for a later request, even from the same WindowProxy.
-  let requestId = callbacks.startOnSetup ? UUID() : undefined;
+  let requestId = startOnSetup && checkParent ? UUID() : undefined;
   const ready = () => signal(parentFrame, 'ready', '*', requestId);
 
   const remove = listen(globalScope, ({ action, requestId: reply }, source, origin) => {
     // Only accept messages from the direct parent frame.
-    if (
-      source !== parentFrame ||
-      (allowedParentOrigins !== undefined && !isAllowedOrigin(origin, allowedParentOrigins))
-    )
-      return;
+    if (source !== parentFrame || (checkParent && !isAllowedOrigin(origin, allowedParentOrigins))) return;
     if (action === 'available' || (requestId && !coordinateChildren && action === 'start')) {
       ready();
     } else if (
@@ -143,15 +140,15 @@ export function listenForParentSignals(callbacks: {
       (requestId && action === 'confirm' && reply === requestId)
     ) {
       requestId = undefined;
-      callbacks.onStart(allowedParentOrigins === undefined ? undefined : origin);
+      callbacks.onStart(checkParent ? origin : undefined);
     } else if (coordinateChildren && action === 'stop') {
       requestId = undefined;
       callbacks.onStop();
     }
   });
 
-  // A listed child may finish initializing after the parent's load signal,
-  // even when the child itself does not configure a parent list.
-  ready();
+  // Late children need a start or confirmation, except when already starting
+  // locally. Asking for a second start would restart the recorder.
+  if (!startOnSetup || checkParent) ready();
   return remove;
 }

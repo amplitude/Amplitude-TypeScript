@@ -6912,6 +6912,34 @@ describe('SessionReplay', () => {
 
         afterEach(() => sessionReplay.shutdown());
 
+        test.each(['manual', 'restore'])('does not request another start during local %s startup', async (mode) => {
+          await sessionReplay.init(apiKey, crossOriginOptions).promise;
+          await jest.runAllTimersAsync();
+          signal('start');
+          if (mode === 'manual') {
+            sessionReplay.stop();
+          } else {
+            window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+          }
+          mockRecordFunction.mockClear();
+          const cancel = jest.fn();
+          mockRecordFunction.mockReturnValueOnce(cancel);
+          (parent.postMessage as jest.Mock).mockClear();
+          if (mode === 'manual') {
+            await sessionReplay.start().promise;
+          } else {
+            window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+          }
+          await jest.runAllTimersAsync();
+          expect(parent.postMessage).not.toHaveBeenCalled();
+          expect(mockRecordFunction).toHaveBeenCalledTimes(1);
+          expect(cancel).not.toHaveBeenCalled();
+          signal('stop');
+          expect(cancel).toHaveBeenCalledTimes(1);
+          signal('start');
+          expect(mockRecordFunction).toHaveBeenCalledTimes(2);
+        });
+
         test('restores a cached child only after a fresh parent handshake', async () => {
           await sessionReplay.init(apiKey, configured).promise;
           await jest.runAllTimersAsync();

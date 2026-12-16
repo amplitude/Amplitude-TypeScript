@@ -1392,7 +1392,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
       this.unlinkParent = listenForParentSignals({
         allowedParentOrigins,
         coordinateChildren,
-        startOnSetup: !coordinateChildren || (startOnSetup && checkParent),
+        startOnSetup: !coordinateChildren || startOnSetup,
         onStart: (origin) => {
           if (
             this.shouldAbandonRecordStart(generation) ||
