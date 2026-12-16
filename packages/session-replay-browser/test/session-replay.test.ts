@@ -655,6 +655,20 @@ describe('SessionReplay', () => {
       expect(mockFn).toHaveBeenCalled();
     });
 
+    test('pagehide runs leave callbacks without iframe teardown when config is absent', () => {
+      const onLeave = jest.fn();
+      const stop = jest.spyOn(sessionReplay, 'stopRecordingEvents');
+      const event = new Event('pagehide');
+      sessionReplay.pageLeaveFns = [onLeave];
+      expect(sessionReplay.config).toBeUndefined();
+
+      sessionReplay['pageLeaveListener'](event);
+
+      expect(onLeave).toHaveBeenCalledWith(event);
+      expect(mockIsInIframe).not.toHaveBeenCalled();
+      expect(stop).not.toHaveBeenCalled();
+    });
+
     test('should not throw when pageLeaveListener fires with no eventCompressor', async () => {
       const invokeEventMap = new Map<string, any>();
       jest.spyOn(AnalyticsCore, 'getGlobalScope').mockReturnValue({
