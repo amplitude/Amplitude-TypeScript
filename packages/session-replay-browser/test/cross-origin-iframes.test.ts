@@ -1,5 +1,5 @@
 import * as AnalyticsCore from '@amplitude/analytics-core';
-import { CrossOriginIframeCoordinator, isInIframe, listenForParentSignals } from '../src/cross-origin-iframes';
+import { listenForChildSignals, isInIframe, listenForParentSignals } from '../src/cross-origin-iframes';
 import { CROSS_ORIGIN_IFRAME_MESSAGE_TYPE } from '../src/constants';
 
 describe('isInIframe', () => {
@@ -42,14 +42,12 @@ describe('isInIframe', () => {
   });
 });
 
-describe('CrossOriginIframeCoordinator', () => {
-  let coordinator: CrossOriginIframeCoordinator;
+describe('listenForChildSignals', () => {
+  let cleanup: (() => void) | undefined;
   let iframe1: HTMLIFrameElement;
   let iframe2: HTMLIFrameElement;
 
   beforeEach(() => {
-    coordinator = new CrossOriginIframeCoordinator();
-
     iframe1 = document.createElement('iframe');
     iframe2 = document.createElement('iframe');
     document.body.appendChild(iframe1);
@@ -63,15 +61,27 @@ describe('CrossOriginIframeCoordinator', () => {
   });
 
   afterEach(() => {
-    coordinator.stop();
-    iframe1.remove();
-    iframe2.remove();
+    stop();
+    document.body.replaceChildren();
   });
+
+  function stop() {
+    cleanup?.();
+    cleanup = undefined;
+  }
+
+  function pendingIframe() {
+    // jsdom synchronously fires load for about:blank. Use a local fixture URL
+    // (resource loading disabled) so tests control exactly when load occurs.
+    const frame = document.createElement('iframe');
+    frame.src = '/child.html';
+    return frame;
+  }
 
   it.each([true, false])('answers only direct, listed children when coordination is %s', (coordinate) => {
     const origin = 'https://child.example:8443';
     const post = (iframe1.contentWindow as any).postMessage as jest.Mock;
-    coordinator.start(coordinate, [origin]);
+    cleanup = listenForChildSignals(coordinate, [origin]);
     post.mockClear();
     const ready = (source: Window | null, from: string, requestId?: string) => {
       window.dispatchEvent(
@@ -101,14 +111,14 @@ describe('CrossOriginIframeCoordinator', () => {
       expect.objectContaining({ action: coordinate ? 'start' : 'confirm' }),
       origin,
     );
-    coordinator.stop();
+    stop();
     post.mockClear();
     ready(iframe1.contentWindow, origin, 'request');
     expect(post).not.toHaveBeenCalled();
   });
 
   it('can acknowledge readiness without coordinating start and stop', () => {
-    coordinator.start(false);
+    cleanup = listenForChildSignals(false);
     const post = (iframe1.contentWindow as any).postMessage as jest.Mock;
     expect(post).toHaveBeenCalledWith({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'available' }, '*');
     window.dispatchEvent(
@@ -118,23 +128,23 @@ describe('CrossOriginIframeCoordinator', () => {
         data: { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'ready', requestId: 'one' },
       }),
     );
-    coordinator.stop();
+    stop();
     expect(post).toHaveBeenCalledTimes(2);
     expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'confirm' }), 'http://localhost:5173');
   });
 
-  it('sends start signal to all existing iframes on start()', () => {
-    coordinator.start();
+  it('sends start signal to all existing iframes', () => {
+    cleanup = listenForChildSignals();
     const pm1 = (iframe1.contentWindow as any).postMessage as jest.Mock;
     const pm2 = (iframe2.contentWindow as any).postMessage as jest.Mock;
     expect(pm1).toHaveBeenCalledWith({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' }, '*');
     expect(pm2).toHaveBeenCalledWith({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' }, '*');
   });
 
-  it('sends start signal to dynamically added iframes after they load', async () => {
-    coordinator.start();
+  it('sends a start signal after each load of a dynamically added iframe', () => {
+    cleanup = listenForChildSignals();
 
-    const dynamicIframe = document.createElement('iframe');
+    const dynamicIframe = pendingIframe();
     const mockPostMessage = jest.fn();
     Object.defineProperty(dynamicIframe, 'contentWindow', {
       value: { postMessage: mockPostMessage },
@@ -142,10 +152,7 @@ describe('CrossOriginIframeCoordinator', () => {
     });
     document.body.appendChild(dynamicIframe);
 
-    // MutationObserver callbacks fire asynchronously
-    await new Promise((r) => setTimeout(r, 0));
-
-    // No message before the iframe's load event — it would go to about:blank otherwise
+    // Sending before the load would target the previous document.
     expect(mockPostMessage).not.toHaveBeenCalled();
 
     // Simulate the child page finishing its load
@@ -153,12 +160,14 @@ describe('CrossOriginIframeCoordinator', () => {
 
     expect(mockPostMessage).toHaveBeenCalledWith({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' }, '*');
     expect(mockPostMessage).toHaveBeenCalledTimes(1);
+    dynamicIframe.dispatchEvent(new Event('load'));
+    expect(mockPostMessage).toHaveBeenCalledTimes(2);
     dynamicIframe.remove();
   });
 
-  it('sends stop signal to all iframes and disconnects observer on stop()', () => {
-    coordinator.start();
-    coordinator.stop();
+  it('sends stop signal to all iframes on stop()', () => {
+    cleanup = listenForChildSignals();
+    stop();
 
     const pm1 = (iframe1.contentWindow as any).postMessage as jest.Mock;
     const pm2 = (iframe2.contentWindow as any).postMessage as jest.Mock;
@@ -166,10 +175,10 @@ describe('CrossOriginIframeCoordinator', () => {
     expect(pm2).toHaveBeenCalledWith({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'stop' }, '*');
   });
 
-  it('cancels pending load listener when stopped before iframe finishes loading', async () => {
-    coordinator.start();
+  it('cancels the load listener when stopped before iframe finishes loading', () => {
+    cleanup = listenForChildSignals();
 
-    const dynamicIframe = document.createElement('iframe');
+    const dynamicIframe = pendingIframe();
     const mockPostMessage = jest.fn();
     Object.defineProperty(dynamicIframe, 'contentWindow', {
       value: { postMessage: mockPostMessage },
@@ -177,45 +186,42 @@ describe('CrossOriginIframeCoordinator', () => {
     });
     document.body.appendChild(dynamicIframe);
 
-    await new Promise((r) => setTimeout(r, 0));
-
     // Stop before the iframe loads — the pending listener should be removed
-    coordinator.stop();
+    stop();
 
     // Simulate the child page finishing its load (listener should already be gone)
     dynamicIframe.dispatchEvent(new Event('load'));
 
-    // stop() sends a stop signal (via sendToAllIframes) but must NOT send a start signal
+    // stop() sends a stop signal but must NOT send a start signal
     expect(mockPostMessage).toHaveBeenCalledWith({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'stop' }, '*');
     expect(mockPostMessage).not.toHaveBeenCalledWith({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' }, '*');
     dynamicIframe.remove();
   });
 
-  it('does not accumulate MutationObservers when start() is called twice', async () => {
-    coordinator.start();
+  it('does not accumulate load listeners after restarting', () => {
+    cleanup = listenForChildSignals();
 
-    const dynamicIframe1 = document.createElement('iframe');
+    const dynamicIframe1 = pendingIframe();
     const mockPm1 = jest.fn();
     Object.defineProperty(dynamicIframe1, 'contentWindow', { value: { postMessage: mockPm1 }, configurable: true });
 
-    // Second start() should disconnect the first observer before creating a new one
-    coordinator.start();
+    stop();
+    cleanup = listenForChildSignals();
 
     document.body.appendChild(dynamicIframe1);
-    await new Promise((r) => setTimeout(r, 0));
     dynamicIframe1.dispatchEvent(new Event('load'));
 
-    // Only one start signal, not two (from two observers)
+    // Only one start signal, not two.
     expect(mockPm1).toHaveBeenCalledTimes(1);
     dynamicIframe1.remove();
   });
 
-  it('sends start signal to iframes nested inside a dynamically added container element', async () => {
-    coordinator.start();
+  it('sends start signal to iframes nested inside a dynamically added container element', () => {
+    cleanup = listenForChildSignals();
 
     // Simulate a framework inserting a wrapper div that already contains an iframe
     const wrapper = document.createElement('div');
-    const nestedIframe = document.createElement('iframe');
+    const nestedIframe = pendingIframe();
     const mockPostMessage = jest.fn();
     Object.defineProperty(nestedIframe, 'contentWindow', {
       value: { postMessage: mockPostMessage },
@@ -223,8 +229,6 @@ describe('CrossOriginIframeCoordinator', () => {
     });
     wrapper.appendChild(nestedIframe);
     document.body.appendChild(wrapper);
-
-    await new Promise((r) => setTimeout(r, 0));
 
     // No message yet — waiting for load
     expect(mockPostMessage).not.toHaveBeenCalled();
@@ -234,21 +238,18 @@ describe('CrossOriginIframeCoordinator', () => {
     wrapper.remove();
   });
 
-  it('cancels pending load listener when iframe is removed from DOM before loading', async () => {
-    coordinator.start();
+  it('ignores a load after the iframe was removed from the DOM', () => {
+    cleanup = listenForChildSignals();
 
-    const dynamicIframe = document.createElement('iframe');
+    const dynamicIframe = pendingIframe();
     const mockPostMessage = jest.fn();
     Object.defineProperty(dynamicIframe, 'contentWindow', {
       value: { postMessage: mockPostMessage },
       configurable: true,
     });
     document.body.appendChild(dynamicIframe);
-    await new Promise((r) => setTimeout(r, 0));
-
-    // Remove the iframe before it loads — pending listener should be cleaned up
+    // A disconnected iframe should never receive a start signal.
     dynamicIframe.remove();
-    await new Promise((r) => setTimeout(r, 0));
 
     // Simulate the load event firing anyway (shouldn't send start)
     dynamicIframe.dispatchEvent(new Event('load'));
@@ -257,12 +258,13 @@ describe('CrossOriginIframeCoordinator', () => {
   });
 
   it('ignores removed non-iframe nodes', async () => {
-    coordinator.start();
+    cleanup = listenForChildSignals();
     const pm1 = (iframe1.contentWindow as any).postMessage as jest.Mock;
     pm1.mockClear();
 
     const div = document.createElement('div');
     document.body.appendChild(div);
+    div.dispatchEvent(new Event('load'));
     await new Promise((r) => setTimeout(r, 0));
     div.remove();
     await new Promise((r) => setTimeout(r, 0));
@@ -271,9 +273,9 @@ describe('CrossOriginIframeCoordinator', () => {
   });
 
   it('ignores non-element added nodes such as text nodes', async () => {
-    coordinator.start();
+    cleanup = listenForChildSignals();
     const pm1 = (iframe1.contentWindow as any).postMessage as jest.Mock;
-    pm1.mockClear(); // clear the start call from coordinator.start()
+    pm1.mockClear(); // clear the initial start signal
 
     const textNode = document.createTextNode('hello');
     document.body.appendChild(textNode);
@@ -285,12 +287,14 @@ describe('CrossOriginIframeCoordinator', () => {
 
   it('handles iframes with no contentWindow gracefully', () => {
     Object.defineProperty(iframe1, 'contentWindow', { value: null, configurable: true });
-    expect(() => coordinator.start()).not.toThrow();
+    cleanup = listenForChildSignals();
+    expect(cleanup).toBeInstanceOf(Function);
   });
 
-  it('returns early from start() when getGlobalScope() returns null', () => {
+  it('returns a no-op when getGlobalScope() returns null', () => {
     const spy = jest.spyOn(AnalyticsCore, 'getGlobalScope').mockReturnValue(null as any);
-    expect(() => coordinator.start()).not.toThrow();
+    cleanup = listenForChildSignals();
+    expect(cleanup).not.toThrow();
     const pm1 = (iframe1.contentWindow as any).postMessage as jest.Mock;
     expect(pm1).not.toHaveBeenCalled();
     spy.mockRestore();
@@ -324,6 +328,8 @@ describe('listenForParentSignals', () => {
         'https://other.example',
         parentOrigin,
         '*',
+        'https://',
+        'https://*.example',
         'null',
         'ftp://parent.example',
         parentOrigin + '/',
@@ -334,6 +340,8 @@ describe('listenForParentSignals', () => {
       'http://parent.example:8443',
       'https://parent.example',
       '*',
+      'https://',
+      'https://*.example',
       'null',
       'ftp://parent.example',
       parentOrigin + '/',

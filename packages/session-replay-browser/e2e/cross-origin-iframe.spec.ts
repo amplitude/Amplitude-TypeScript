@@ -71,7 +71,7 @@ test.describe('cross-origin iframe recording', () => {
     const childFrame = await getChildFrame(page);
 
     // The child's raw onmessage listener (set before the SDK loads) must have
-    // received the start postMessage from the parent's CrossOriginIframeCoordinator.
+    // received the start postMessage from the parent SDK.
     const receivedStart = await childFrame.evaluate(() => (window as any).receivedStartSignal as boolean);
     expect(receivedStart).toBe(true);
   });

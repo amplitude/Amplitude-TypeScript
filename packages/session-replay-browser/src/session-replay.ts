@@ -73,7 +73,7 @@ import { VERSION } from './version';
 import type { NetworkObservers, NetworkRequestEvent } from './observers';
 import { createUrlTrackingPlugin, subscribeToUrlChanges } from './plugins/url-tracking-plugin';
 import type { RecordFunction } from './utils/rrweb';
-import { isInIframe, CrossOriginIframeCoordinator, listenForParentSignals } from './cross-origin-iframes';
+import { isInIframe, listenForChildSignals, listenForParentSignals } from './cross-origin-iframes';
 import { WindowFocusTracker } from './window-focus';
 
 type PageLeaveFn = (e: PageTransitionEvent | Event) => void;
@@ -168,8 +168,8 @@ export class SessionReplay implements AmplitudeSessionReplay {
 
   /** Cleanup for URL change listener used to re-evaluate targeting on SPA route changes */
   private urlChangeCleanup: (() => void) | null = null;
-  private crossOriginIframeCoordinator: CrossOriginIframeCoordinator | null = null;
-  private crossOriginParentSignalCleanup: (() => void) | null = null;
+  private unlinkChildren?: () => void;
+  private unlinkParent?: () => void;
   private warnedIframeConfig = false;
   /** Monotonic counter to ignore stale URL-change targeting results */
   private latestUrlChangeTargetingEvaluationId = 0;
@@ -1190,19 +1190,18 @@ export class SessionReplay implements AmplitudeSessionReplay {
     return plugins.length > 0 ? plugins : undefined;
   }
 
-  private async getRecordFunction(): Promise<RecordFunction | null> {
-    if (this.recordFunction) {
-      return this.recordFunction;
-    }
-
-    try {
-      const { record } = await import('@amplitude/rrweb-record');
-      this.recordFunction = record;
-      return record;
-    } catch (error) {
-      this.loggerProvider.warn('Failed to load rrweb-record module:', error);
-      return null;
-    }
+  private getRecordFunction(): Promise<RecordFunction | null> {
+    if (this.recordFunction) return Promise.resolve(this.recordFunction);
+    // Cache the export itself, including the recorder's capability flags.
+    return import('@amplitude/rrweb-record')
+      .then(({ record }) => {
+        this.recordFunction = record;
+        return record;
+      })
+      .catch((error) => {
+        this.loggerProvider.warn('Failed to load rrweb-record module:', error);
+        return null;
+      });
   }
 
   async recordEvents(shouldLogMetadata = true) {
@@ -1212,12 +1211,12 @@ export class SessionReplay implements AmplitudeSessionReplay {
     }
     this.recordEventsInFlight = true;
     try {
-      await this._recordEvents(shouldLogMetadata);
-      while (this.recordEventsPendingShouldLogMetadata !== null) {
-        const pendingArgs = this.recordEventsPendingShouldLogMetadata;
+      let pending: boolean | null = shouldLogMetadata;
+      do {
         this.recordEventsPendingShouldLogMetadata = null;
-        await this._recordEvents(pendingArgs);
-      }
+        await this._recordEvents(pending);
+        pending = this.recordEventsPendingShouldLogMetadata;
+      } while (pending !== null);
     } finally {
       this.recordEventsInFlight = false;
       this.recordEventsPendingShouldLogMetadata = null;
@@ -1228,7 +1227,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
     return !this.recordingEnabled || generation !== this.recordingGeneration;
   }
 
-  private async _recordEvents(shouldLogMetadata = true) {
+  private async _recordEvents(shouldLogMetadata: boolean) {
     const config = this.config;
     const shouldRecord = this.getShouldRecord();
     const sessionId = this.identifiers?.sessionId;
@@ -1236,7 +1235,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
       // Stop any recorder left running from a previous session. Its emit
       // callback holds the previous session id, so it would otherwise keep
       // uploading events under that id.
-      if (this.recordCancelCallback || this.crossOriginParentSignalCleanup) this.stopRecordingEvents();
+      if (this.recordCancelCallback || this.unlinkParent) this.stopRecordingEvents();
       return;
     }
     if (this.isWaitingForNewSession(config, sessionId)) {
@@ -1256,48 +1255,164 @@ export class SessionReplay implements AmplitudeSessionReplay {
 
     const frames = config.crossOriginIframes?.enabled ? config.crossOriginIframes : undefined;
     const childMode = !!frames && isInIframe();
-    const coordinateChildren = frames?.coordinateChildren !== false;
-    const { allowedParentOrigins, allowedChildOrigins } = frames ?? {};
-    const unsupported =
-      (allowedChildOrigins !== undefined || allowedParentOrigins !== undefined) &&
-      recordFunction.supportsIframeOrigins !== true;
-    const crossOriginIframesEnabled = !!frames && !unsupported;
+    const { allowedParentOrigins, allowedChildOrigins, coordinateChildren = true } = frames ?? {};
+    const checkParent = allowedParentOrigins !== undefined;
+    const checkChildren = allowedChildOrigins !== undefined;
+    const unsupported = (checkChildren || checkParent) && recordFunction.supportsIframeOrigins !== true;
     if (frames && !this.warnedIframeConfig) {
       if (unsupported) {
-        this.loggerProvider.warn(
-          'Cross-origin iframe recording disabled: upgrade the recorder to support iframe origins.',
-        );
-      } else {
-        if (allowedChildOrigins === undefined) {
-          this.loggerProvider.warn(
-            'crossOriginIframes.allowedChildOrigins is unset; any embedded frame can relay events.',
-          );
-        }
-        if (childMode && allowedParentOrigins === undefined) {
-          this.loggerProvider.warn(
-            'crossOriginIframes.allowedParentOrigins is unset; any parent can receive this frame’s recording.',
-          );
-        }
+        this.loggerProvider.warn('Iframe relay disabled: upgrade the recorder.');
+      } else if (!checkChildren || (childMode && !checkParent)) {
+        this.loggerProvider.warn('Restrict iframe recording with allowedChildOrigins and allowedParentOrigins.');
       }
       this.warnedIframeConfig = true;
     }
     // Older recorders ignore unknown options. Keep ordinary top-level recording,
     // but never fall back to an unrestricted relay or a standalone child upload.
     if (childMode && unsupported) return;
+    const relay = !!frames && !unsupported;
 
     await this.initializeNetworkObservers();
     if (this.shouldAbandonRecordStart(generation)) {
       return;
     }
 
+    const coordinatedChild = childMode && coordinateChildren;
+    const prepare = () => this.prepareRecorder(config, recordFunction, sessionId);
+    // Keep ordinary startup ordering. In a child, defer observers and interaction
+    // hooks until the parent has been authorized. Plugins are only registered by rrweb.
+    const setup = childMode ? undefined : prepare();
+    const plugins = coordinatedChild ? undefined : await this.getRecordingPlugins((setup ?? config).loggingConfig);
+    if (this.shouldAbandonRecordStart(generation)) return;
+    // Let a queued manual start consume its own request instead of tearing down
+    // an in-flight handshake on the very next pass.
+    if (childMode && this.recordEventsPendingShouldLogMetadata !== null) return;
+    const startOnSetup = this.startChildRecordingOnSetup;
+    this.startChildRecordingOnSetup = false;
+    const start = (parentTargetOrigin?: string) => {
+      try {
+        if (coordinatedChild) this.stopRecorder(true);
+        const { hooks, ugcFilterRules } = setup ?? prepare();
+        if (!coordinatedChild) this.prepareSemanticCapture(config, sessionId);
+        this.recordCancelCallback = recordFunction({
+          hooks,
+          inlineStylesheet: config.shouldInlineStylesheet,
+          inlineImages: config.inlineImages,
+          ...createPrivacyRecorderOptions(config.privacyConfig, () => this.currentPageUrl),
+          applyBackgroundColorToBlockedElements: config.applyBackgroundColorToBlockedElements,
+          ...(config.fullSnapshotIntervalMs !== undefined && { checkoutEveryNms: config.fullSnapshotIntervalMs }),
+          recordCanvas: false,
+          captureAdoptedStyleSheets: config.captureAdoptedStyleSheets,
+          // Strip nodes that are never rendered by the rrweb replay player.
+          slimDOMOptions: {
+            script: true,
+            comment: true,
+            headFavicon: true,
+            headWhitespace: true,
+            headMetaDescKeywords: true,
+            headMetaSocial: true,
+            headMetaRobots: true,
+            headMetaHttpEquiv: true,
+            headMetaAuthorship: true,
+            headMetaVerification: true,
+          },
+          errorHandler: (error: unknown) => {
+            const typedError = error as Error & { _external_?: boolean };
+            // Let applications (including styled-components) handle their own errors.
+            if (
+              typedError._external_ ||
+              (typedError.message.includes('insertRule') && typedError.message.includes('CSSStyleSheet'))
+            ) {
+              throw typedError;
+            }
+            this.loggerProvider.warn(
+              coordinatedChild ? 'Error while capturing replay (child iframe): ' : 'Error while capturing replay: ',
+              typedError.toString(),
+            );
+            return true;
+          },
+          emit: (event: eventWithTime) => {
+            // Coordinated children relay via rrweb; never process a local copy.
+            if (coordinatedChild) return;
+            if (this.shouldOptOut() || !this.recordingEnabled) {
+              this.stopRecordingEvents();
+              this.sendEvents();
+              return;
+            }
+            if (event.type === RRWebEventType.Meta) {
+              event.data.href = getPageUrl(event.data.href, ugcFilterRules);
+            }
+            if (this.eventCompressor) {
+              this.eventCompressor.enqueueEvent(event, sessionId);
+            } else {
+              // Buffer events if a concurrent call raced compressor initialization.
+              this.pendingEmitEvents.push({ event, sessionId });
+            }
+            this.useSemanticAdapter((adapter) => adapter.event(event));
+          },
+          plugins,
+          recordCrossOriginIframes: relay,
+          allowedChildOrigins: unsupported ? undefined : allowedChildOrigins,
+          parentTargetOrigin,
+        });
+
+        if (relay) {
+          // Only coordinate the next level when explicitly configured.
+          this.unlinkChildren = listenForChildSignals(
+            coordinatedChild ? checkChildren : coordinateChildren,
+            allowedChildOrigins,
+          );
+        }
+        if (coordinatedChild) return;
+        if (this.recordCancelCallback) this.useSemanticAdapter((adapter) => adapter.recordingReady());
+        void this.addCustomRRWebEvent(CustomRRwebEvent.DEBUG_INFO);
+        if (shouldLogMetadata) void this.addCustomRRWebEvent(CustomRRwebEvent.METADATA, this.metadata);
+      } catch (error) {
+        this.stopRecorder(coordinatedChild);
+        this.loggerProvider.warn(
+          coordinatedChild
+            ? 'Failed to initialize session replay in child iframe mode:'
+            : 'Failed to initialize session replay:',
+          error,
+        );
+      }
+    };
+
+    if (childMode && (coordinateChildren || checkParent)) {
+      this.unlinkParent = listenForParentSignals({
+        allowedParentOrigins,
+        coordinateChildren,
+        startOnSetup: !coordinateChildren || (startOnSetup && checkParent),
+        onStart: (origin) => {
+          if (
+            this.shouldAbandonRecordStart(generation) ||
+            this.config !== config ||
+            this.identifiers?.sessionId !== sessionId ||
+            !this.getShouldRecord()
+          ) {
+            return;
+          }
+          start(origin);
+        },
+        onStop: () => this.stopRecorder(true),
+      });
+      if (!startOnSetup || checkParent) return;
+    }
+    start();
+  }
+
+  private prepareRecorder(
+    config: SessionReplayJoinedConfig,
+    recordFunction: RecordFunction,
+    sessionId: string | number,
+  ) {
     const networkLoggingConfig = config.loggingConfig?.network;
     const trackUrl = getServerUrl(config.serverZone, config.trackServerUrl);
     const ignoredUrls = [SESSION_REPLAY_SERVER_URL, SESSION_REPLAY_EU_URL, SESSION_REPLAY_STAGING_URL, trackUrl];
-    const startNetworkObservers = () =>
-      this.networkObservers?.start((event: NetworkRequestEvent) => {
-        if (ignoredUrls.some((url) => event.url.startsWith(url))) return;
-        void this.addCustomRRWebEvent(CustomRRwebEvent.FETCH_REQUEST, event);
-      }, networkLoggingConfig);
+    this.networkObservers?.start((event: NetworkRequestEvent) => {
+      if (ignoredUrls.some((url) => event.url.startsWith(url))) return;
+      void this.addCustomRRWebEvent(CustomRRwebEvent.FETCH_REQUEST, event);
+    }, networkLoggingConfig);
     const { interactionConfig, loggingConfig } = config;
 
     const hooks = interactionConfig?.enabled
@@ -1321,129 +1436,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
 
     this.loggerProvider.log(`Session Replay capture beginning for ${sessionId}.`);
 
-    const onStartError = (error: unknown) => {
-      this.useSemanticAdapter((adapter) => adapter.stop());
-      this.loggerProvider.warn('Failed to initialize session replay:', error);
-    };
-    try {
-      const coordinatedChild = childMode && coordinateChildren;
-      const plugins = coordinatedChild ? undefined : await this.getRecordingPlugins(loggingConfig);
-      if (this.shouldAbandonRecordStart(generation)) return;
-
-      // A manual start can race the async init. Let the queued pass consume
-      // that request so it doesn't tear down a just-started child or handshake.
-      if (childMode && this.recordEventsPendingShouldLogMetadata !== null) return;
-      const startOnSetup = this.startChildRecordingOnSetup;
-      this.startChildRecordingOnSetup = false;
-
-      const startRecording = (parentTargetOrigin?: string) => {
-        if (coordinatedChild) {
-          this.networkObservers?.stop();
-          startNetworkObservers();
-          this._recordEventsInChildMode(
-            recordFunction,
-            sessionId,
-            config,
-            hooks,
-            parentTargetOrigin,
-            allowedChildOrigins,
-          );
-          return;
-        }
-        startNetworkObservers();
-        this.prepareSemanticCapture(config, sessionId);
-        this.recordCancelCallback = recordFunction({
-          ...this.buildRRWebRecordOptions(
-            config,
-            hooks,
-            (event: eventWithTime) => {
-              if (this.shouldOptOut() || !this.recordingEnabled) {
-                this.loggerProvider.log(
-                  this.shouldOptOut()
-                    ? `Opting session ${sessionId} out of recording due to optOut config.`
-                    : `Session Replay capture stopping for ${sessionId}.`,
-                );
-                this.stopRecordingEvents();
-                this.sendEvents();
-                return;
-              }
-
-              if (event.type === RRWebEventType.Meta) {
-                event.data.href = getPageUrl(event.data.href, ugcFilterRules);
-              }
-
-              if (this.eventCompressor) {
-                // Schedule processing during idle time if the browser supports requestIdleCallback
-                this.eventCompressor.enqueueEvent(event, sessionId);
-              } else {
-                // eventCompressor is not yet ready (concurrent call racing _init()).
-                // Buffer the event so it can be flushed once the compressor is initialized.
-                this.pendingEmitEvents.push({ event, sessionId });
-              }
-              this.useSemanticAdapter((adapter) => adapter.event(event));
-            },
-            'Error while capturing replay: ',
-          ),
-          plugins,
-          recordCrossOriginIframes: crossOriginIframesEnabled,
-          allowedChildOrigins: crossOriginIframesEnabled ? allowedChildOrigins : undefined,
-          parentTargetOrigin,
-        });
-
-        if (this.recordCancelCallback) this.useSemanticAdapter((adapter) => adapter.recordingReady());
-
-        if (crossOriginIframesEnabled) {
-          this.crossOriginIframeCoordinator = new CrossOriginIframeCoordinator();
-          this.crossOriginIframeCoordinator.start(coordinateChildren, allowedChildOrigins);
-        }
-
-        void this.addCustomRRWebEvent(CustomRRwebEvent.DEBUG_INFO);
-        if (shouldLogMetadata) {
-          void this.addCustomRRWebEvent(CustomRRwebEvent.METADATA, this.metadata);
-        }
-      };
-      if (childMode && (coordinateChildren || allowedParentOrigins !== undefined)) {
-        this.crossOriginParentSignalCleanup = listenForParentSignals({
-          allowedParentOrigins,
-          coordinateChildren,
-          startOnSetup: !coordinateChildren || (startOnSetup && allowedParentOrigins !== undefined),
-          onStart: (parentTargetOrigin) => {
-            if (
-              this.shouldAbandonRecordStart(generation) ||
-              this.config !== config ||
-              this.identifiers?.sessionId !== sessionId ||
-              !this.getShouldRecord()
-            ) {
-              return;
-            }
-            try {
-              startRecording(parentTargetOrigin);
-            } catch (error) {
-              onStartError(error);
-            }
-          },
-          onStop: () => {
-            // Keep the parent listener for subsequent stop/start cycles.
-            try {
-              this.crossOriginIframeCoordinator?.stop();
-              this.crossOriginIframeCoordinator = null;
-              this.networkObservers?.stop();
-              this.recordCancelCallback && this.recordCancelCallback();
-              this.recordCancelCallback = null;
-            } catch (error) {
-              this.loggerProvider.warn(
-                `Error occurred while stopping child iframe replay capture: ${(error as Error).toString()}`,
-              );
-            }
-          },
-        });
-        if (startOnSetup && allowedParentOrigins === undefined) startRecording();
-      } else {
-        startRecording();
-      }
-    } catch (error) {
-      onStartError(error);
-    }
+    return { hooks, ugcFilterRules, loggingConfig };
   }
 
   private useSemanticAdapter(operation: (adapter: ReplaySemanticAdapter) => void): void {
@@ -1504,98 +1497,6 @@ export class SessionReplay implements AmplitudeSessionReplay {
     this.useSemanticAdapter((adapter) => adapter.prepare(semanticCapture, sessionId));
   }
 
-  private buildRRWebRecordOptions(
-    config: SessionReplayJoinedConfig,
-    hooks: { mouseInteraction?: any; scroll?: scrollCallback },
-    emit: (event: eventWithTime) => void,
-    errorLogPrefix: string,
-  ): Parameters<RecordFunction>[0] {
-    const { privacyConfig } = config;
-    return {
-      emit,
-      inlineStylesheet: config.shouldInlineStylesheet,
-      inlineImages: config.inlineImages,
-      hooks,
-      ...createPrivacyRecorderOptions(privacyConfig, () => this.currentPageUrl),
-      applyBackgroundColorToBlockedElements: config.applyBackgroundColorToBlockedElements,
-      ...(config.fullSnapshotIntervalMs !== undefined && { checkoutEveryNms: config.fullSnapshotIntervalMs }),
-      recordCanvas: false,
-      captureAdoptedStyleSheets: config.captureAdoptedStyleSheets,
-      // Strip nodes that are never rendered by the rrweb replay player.
-      // None of these affect visual fidelity; omitting them reduces snapshot size.
-      slimDOMOptions: {
-        script: true,
-        comment: true,
-        headFavicon: true,
-        headWhitespace: true,
-        headMetaDescKeywords: true,
-        headMetaSocial: true,
-        headMetaRobots: true,
-        headMetaHttpEquiv: true,
-        headMetaAuthorship: true,
-        headMetaVerification: true,
-      },
-      errorHandler: (error: unknown) => {
-        const typedError = error as Error & { _external_?: boolean };
-        // styled-components relies on this error being thrown and bubbled up, rrweb is otherwise suppressing it
-        if (typedError.message.includes('insertRule') && typedError.message.includes('CSSStyleSheet')) {
-          throw typedError;
-        }
-        // rrweb monkey-patches window functions like CSSStyleSheet.insertRule; errors from external callers
-        // (e.g. styled-components) must be re-thrown so they aren't silently swallowed.
-        if (typedError._external_) {
-          throw typedError;
-        }
-        this.loggerProvider.warn(errorLogPrefix, typedError.toString());
-        // Return true so that we don't clutter user's consoles with internal rrweb errors
-        return true;
-      },
-    };
-  }
-
-  private _recordEventsInChildMode(
-    recordFunction: RecordFunction,
-    sessionId: string | number,
-    config: SessionReplayJoinedConfig,
-    hooks: { mouseInteraction?: any; scroll?: scrollCallback },
-    parentTargetOrigin?: string,
-    allowedChildOrigins?: readonly string[],
-  ) {
-    // In child mode, rrweb detects window.parent !== window and routes events via
-    // postMessage to the parent instead of calling emit. The emit callback is unused.
-    // Note: recording plugins (URL tracking, console capture) are intentionally omitted
-    // here — the child's events are merged into the parent stream, so URL changes inside
-    // the iframe should not be recorded as parent page-view events.
-    try {
-      // Stop only the previous rrweb recording. Do NOT call stopRecordingEvents() here:
-      // that would clear crossOriginParentSignalCleanup — the very listener that invoked
-      // this method — making the child permanently deaf to subsequent stop/start cycles.
-      this.recordCancelCallback && this.recordCancelCallback();
-      this.recordCancelCallback = null;
-      this.crossOriginIframeCoordinator?.stop();
-      this.recordCancelCallback = recordFunction({
-        ...this.buildRRWebRecordOptions(
-          config,
-          hooks,
-          () => {
-            // no-op: child events are forwarded to parent via postMessage by rrweb
-          },
-          'Error while capturing replay (child iframe): ',
-        ),
-        recordCrossOriginIframes: true, // child mode is only entered when crossOriginIframes.enabled is true
-        parentTargetOrigin,
-        allowedChildOrigins,
-      });
-      this.crossOriginIframeCoordinator = new CrossOriginIframeCoordinator();
-      // Existing nested frames did not auto-start their children. Opt into
-      // coordination for the next level by naming those children explicitly.
-      this.crossOriginIframeCoordinator.start(allowedChildOrigins !== undefined, allowedChildOrigins);
-      this.loggerProvider.log(`Session Replay child iframe capture beginning for session ${sessionId}.`);
-    } catch (error) {
-      this.loggerProvider.warn('Failed to initialize session replay in child iframe mode:', error);
-    }
-  }
-
   addCustomRRWebEvent = async (
     eventName: CustomRRwebEvent,
     eventData: { [key: string]: any } = {},
@@ -1634,22 +1535,30 @@ export class SessionReplay implements AmplitudeSessionReplay {
     }
   };
 
-  stopRecordingEvents = () => {
+  stopRecordingEvents = () => this.stopRecorder(false);
+
+  // A parent stop leaves the signal listener in place for its next start.
+  private stopRecorder(child: boolean) {
     try {
-      this.crossOriginParentSignalCleanup?.();
-      this.crossOriginParentSignalCleanup = null;
-      this.crossOriginIframeCoordinator?.stop();
-      this.crossOriginIframeCoordinator = null;
+      if (!child) {
+        this.unlinkParent?.();
+        this.unlinkParent = undefined;
+      }
+      this.unlinkChildren?.();
+      this.unlinkChildren = undefined;
       this.useSemanticAdapter((adapter) => adapter.stop());
       this.loggerProvider.log('Session Replay capture stopping.');
-      this.recordCancelCallback && this.recordCancelCallback();
-      this.recordCancelCallback = null;
       this.networkObservers?.stop();
+      const cancel = this.recordCancelCallback;
+      this.recordCancelCallback = null;
+      cancel?.();
     } catch (error) {
       const typedError = error as Error;
-      this.loggerProvider.warn(`Error occurred while stopping replay capture: ${typedError.toString()}`);
+      this.loggerProvider.warn(
+        `Error occurred while stopping ${child ? 'child iframe ' : ''}replay capture: ${typedError.toString()}`,
+      );
     }
-  };
+  }
 
   getDeviceId() {
     return this.identifiers?.deviceId;
@@ -1660,13 +1569,9 @@ export class SessionReplay implements AmplitudeSessionReplay {
   }
 
   start() {
-    return returnWrapper(this._start());
-  }
-
-  private async _start() {
     this.recordingEnabled = true;
     this.startChildRecordingOnSetup = true;
-    await this.recordEvents();
+    return returnWrapper(this.recordEvents());
   }
 
   stop() {
@@ -1689,17 +1594,9 @@ export class SessionReplay implements AmplitudeSessionReplay {
   }
 
   shutdown() {
-    this.recordingEnabled = false;
-    this.startChildRecordingOnSetup = false;
-    this.recordingGeneration++;
-    this.cancelHiddenSend();
-    this.windowFocus.stop();
     this.urlChangeCleanup?.();
-    this.crossOriginParentSignalCleanup?.();
-    this.crossOriginParentSignalCleanup = null;
     this.teardownEventListeners(true);
-    this.stopRecordingEvents();
-    this.sendEvents();
+    this.stop();
   }
 
   private mapSDKType(sdkType: string | undefined) {

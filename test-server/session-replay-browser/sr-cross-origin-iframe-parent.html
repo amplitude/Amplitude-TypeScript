@@ -46,7 +46,7 @@
         window.srReady = true;
         document.getElementById('status').textContent = 'ready';
 
-        // Add the child iframe dynamically so the MutationObserver picks it up
+        // Add the child iframe dynamically so the load listener picks it up
         // after the coordinator has started. This is the canonical usage pattern.
         const iframe = document.createElement('iframe');
         iframe.id = 'child-frame';
