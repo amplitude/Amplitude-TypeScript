@@ -78,6 +78,11 @@ import { WindowFocusTracker } from './window-focus';
 
 type PageLeaveFn = (e: PageTransitionEvent | Event) => void;
 
+function iframeOptions(config?: SessionReplayJoinedConfig) {
+  const frames = config?.crossOriginIframes;
+  return frames?.enabled ? frames : undefined;
+}
+
 // A late batch can only belong to a recent session; older verdicts are never consulted.
 const MAX_PAST_SESSION_GATE_VERDICTS = 10;
 
@@ -185,28 +190,24 @@ export class SessionReplay implements AmplitudeSessionReplay {
   private teardownEventListeners = (teardown: boolean) => {
     const globalScope = getGlobalScope();
     if (globalScope) {
-      globalScope.removeEventListener('blur', this.blurListener);
-      globalScope.removeEventListener('focus', this.focusListener);
-      !teardown && globalScope.addEventListener('blur', this.blurListener);
-      !teardown && globalScope.addEventListener('focus', this.focusListener);
-      // prefer pagehide to unload events, this is the standard going forward. it is not
-      // 100% reliable, but is bfcache-compatible.
-      if (globalScope.self && 'onpagehide' in globalScope.self) {
-        globalScope.removeEventListener('pagehide', this.pageLeaveListener);
-        !teardown && globalScope.addEventListener('pagehide', this.pageLeaveListener);
-      } else {
-        // this has performance implications, but is the only way we can reliably send events
-        // in browser that don't support pagehide.
-        globalScope.removeEventListener('beforeunload', this.pageLeaveListener);
-        !teardown && globalScope.addEventListener('beforeunload', this.pageLeaveListener);
-      }
+      const bind = (target: EventTarget, name: string, listener: EventListener) => {
+        target.removeEventListener(name, listener);
+        if (!teardown) target.addEventListener(name, listener);
+      };
+      bind(globalScope, 'blur', this.blurListener);
+      bind(globalScope, 'focus', this.focusListener);
+      // Prefer the bfcache-compatible pagehide event where supported.
+      const leave = globalScope.self && 'onpagehide' in globalScope.self ? 'pagehide' : 'beforeunload';
+      bind(globalScope, leave, this.pageLeaveListener);
       // Tab switches fire visibilitychange on the document. Focus does not: a background
       // tab can stay blurred without ever hiding, and hidden tabs often never regain focus
       // until this event. Guarded because unit-test scopes sometimes stub document.
       const documentRef = globalScope.document;
-      if (documentRef?.addEventListener && documentRef.removeEventListener) {
-        documentRef.removeEventListener('visibilitychange', this.visibilityListener);
-        !teardown && documentRef.addEventListener('visibilitychange', this.visibilityListener);
+      if (
+        typeof documentRef?.addEventListener === 'function' &&
+        typeof documentRef.removeEventListener === 'function'
+      ) {
+        bind(documentRef, 'visibilitychange', this.visibilityListener);
       }
     }
   };
@@ -364,7 +365,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
   }
 
   protected async _init(apiKey: string, options: SessionReplayOptions) {
-    if (this.config?.crossOriginIframes?.enabled) {
+    if (iframeOptions(this.config)) {
       this.recordingGeneration++;
       this.stopRecordingEvents();
       // Focus or start() during the async config fetch must not reinstall the old policy.
@@ -849,11 +850,20 @@ export class SessionReplay implements AmplitudeSessionReplay {
    * prevent duplicate listener actions from firing.
    */
   private pageLeaveListener = (e: PageTransitionEvent | Event) => {
-    if (this.config?.crossOriginIframes?.enabled && isInIframe()) {
+    if (iframeOptions(this.config) && isInIframe()) {
       this.recordingGeneration++;
       this.recordEventsPendingShouldLogMetadata = null;
-      this.startChildRecordingOnSetup = false;
+      const cached = (e as PageTransitionEvent).persisted;
+      this.startChildRecordingOnSetup = !!(cached && this.recordCancelCallback);
       this.stopRecordingEvents();
+      if (cached) {
+        // Re-enter the normal gates and handshake, never reuse an old origin.
+        // Stop, reinit or an earlier visibility restore cancels this listener.
+        const scope = e.currentTarget as Window;
+        const restore = () => void this.recordEvents(false);
+        scope.addEventListener('pageshow', restore, { once: true });
+        this.unlinkParent = () => scope.removeEventListener('pageshow', restore);
+      }
     }
     // Drop the deferred hide upload. It must not resolve before the beacon below
     // copies the buffer. Unload order is visibilitychange(hidden), then pagehide.
@@ -1230,7 +1240,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
   private async _recordEvents(shouldLogMetadata: boolean) {
     const config = this.config;
     const shouldRecord = this.getShouldRecord();
-    const sessionId = this.identifiers?.sessionId;
+    const sessionId = this.getSessionId();
     if (!shouldRecord || !sessionId || !config) {
       // Stop any recorder left running from a previous session. Its emit
       // callback holds the previous session id, so it would otherwise keep
@@ -1253,7 +1263,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
       return;
     }
 
-    const frames = config.crossOriginIframes?.enabled ? config.crossOriginIframes : undefined;
+    const frames = iframeOptions(config);
     const childMode = !!frames && isInIframe();
     const { allowedParentOrigins, allowedChildOrigins, coordinateChildren = true } = frames ?? {};
     const checkParent = allowedParentOrigins !== undefined;
@@ -1263,7 +1273,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
       if (unsupported) {
         this.loggerProvider.warn('Iframe relay disabled: upgrade the recorder.');
       } else if (!checkChildren || (childMode && !checkParent)) {
-        this.loggerProvider.warn('Restrict iframe recording with allowedChildOrigins and allowedParentOrigins.');
+        this.loggerProvider.warn('Set allowedChildOrigins and allowedParentOrigins.');
       }
       this.warnedIframeConfig = true;
     }
@@ -1291,7 +1301,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
     this.startChildRecordingOnSetup = false;
     const start = (parentTargetOrigin?: string) => {
       try {
-        if (coordinatedChild) this.stopRecorder(true);
+        if (coordinatedChild) this.stopRecordingEvents(true);
         const { hooks, ugcFilterRules } = setup ?? prepare();
         if (!coordinatedChild) this.prepareSemanticCapture(config, sessionId);
         this.recordCancelCallback = recordFunction({
@@ -1368,7 +1378,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
         void this.addCustomRRWebEvent(CustomRRwebEvent.DEBUG_INFO);
         if (shouldLogMetadata) void this.addCustomRRWebEvent(CustomRRwebEvent.METADATA, this.metadata);
       } catch (error) {
-        this.stopRecorder(coordinatedChild);
+        this.stopRecordingEvents(coordinatedChild);
         this.loggerProvider.warn(
           coordinatedChild
             ? 'Failed to initialize session replay in child iframe mode:'
@@ -1387,14 +1397,14 @@ export class SessionReplay implements AmplitudeSessionReplay {
           if (
             this.shouldAbandonRecordStart(generation) ||
             this.config !== config ||
-            this.identifiers?.sessionId !== sessionId ||
+            this.getSessionId() !== sessionId ||
             !this.getShouldRecord()
           ) {
             return;
           }
           start(origin);
         },
-        onStop: () => this.stopRecorder(true),
+        onStop: () => this.stopRecordingEvents(true),
       });
       if (!startOnSetup || checkParent) return;
     }
@@ -1535,17 +1545,17 @@ export class SessionReplay implements AmplitudeSessionReplay {
     }
   };
 
-  stopRecordingEvents = () => this.stopRecorder(false);
-
   // A parent stop leaves the signal listener in place for its next start.
-  private stopRecorder(child: boolean) {
+  stopRecordingEvents = (child = false) => {
     try {
-      if (!child) {
-        this.unlinkParent?.();
+      if (!child && this.unlinkParent) {
+        this.unlinkParent();
         this.unlinkParent = undefined;
       }
-      this.unlinkChildren?.();
-      this.unlinkChildren = undefined;
+      if (this.unlinkChildren) {
+        this.unlinkChildren();
+        this.unlinkChildren = undefined;
+      }
       this.useSemanticAdapter((adapter) => adapter.stop());
       this.loggerProvider.log('Session Replay capture stopping.');
       this.networkObservers?.stop();
@@ -1558,7 +1568,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
         `Error occurred while stopping ${child ? 'child iframe ' : ''}replay capture: ${typedError.toString()}`,
       );
     }
-  }
+  };
 
   getDeviceId() {
     return this.identifiers?.deviceId;

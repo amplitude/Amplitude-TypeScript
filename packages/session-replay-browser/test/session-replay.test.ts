@@ -6903,6 +6903,7 @@ describe('SessionReplay', () => {
           globalSpy.mockReturnValue({
             ...mockGlobalScope,
             parent,
+            self: window,
             addEventListener: window.addEventListener.bind(window),
             removeEventListener: window.removeEventListener.bind(window),
           });
@@ -6910,6 +6911,40 @@ describe('SessionReplay', () => {
         });
 
         afterEach(() => sessionReplay.shutdown());
+
+        test('restores a cached child only after a fresh parent handshake', async () => {
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          signal('start');
+          const cancel = mockRecordFunction.mock.results[0].value as jest.Mock;
+          window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+          expect(cancel).toHaveBeenCalledTimes(1);
+          mockRecordFunction.mockClear();
+          (parent.postMessage as jest.Mock).mockClear();
+          signal('start');
+          window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+          await jest.runAllTimersAsync();
+          expect(parent.postMessage).toHaveBeenCalledTimes(1);
+          const { requestId } = (parent.postMessage as jest.Mock).mock.calls[0][0] as { requestId: string };
+          expect(requestId).toBeTruthy();
+          signal('confirm', 'https://other.invalid', requestId);
+          expect(mockRecordFunction).not.toHaveBeenCalled();
+          signal('confirm', allowedParentOrigins[0], requestId);
+          expect(mockRecordFunction).toHaveBeenCalledTimes(1);
+          expect(mockRecordFunction).toHaveBeenCalledWith(
+            expect.objectContaining({ parentTargetOrigin: allowedParentOrigins[0] }),
+          );
+        });
+
+        test('stopping while cached cancels the pending restore', async () => {
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+          sessionReplay.stop();
+          const record = jest.spyOn(sessionReplay, 'recordEvents');
+          window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+          expect(record).not.toHaveBeenCalled();
+        });
 
         test('authorizes one direct parent, forwards nested policy and clears it across page leave and reinit', async () => {
           await sessionReplay.init(apiKey, configured).promise;

@@ -117,6 +117,50 @@ describe('listenForChildSignals', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it.each([[], ['https://listed.example']].map((origins) => ({ origins })))(
+    'does not start existing or newly loaded frames before checking their origin: $origins',
+    ({ origins }) => {
+      const post = jest.spyOn(iframe1.contentWindow as Window, 'postMessage');
+      cleanup = listenForChildSignals(true, origins);
+      iframe1.dispatchEvent(new Event('load'));
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(post).toHaveBeenNthCalledWith(1, expect.objectContaining({ action: 'available' }), '*');
+      expect(post).toHaveBeenNthCalledWith(2, expect.objectContaining({ action: 'available' }), '*');
+      post.mockClear();
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: iframe1.contentWindow,
+          origin: 'https://other.example',
+          data: { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'ready' },
+        }),
+      );
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it('skips inaccessible frames without interrupting their siblings', () => {
+    const post = jest.spyOn(iframe2.contentWindow as Window, 'postMessage');
+    Object.defineProperty(iframe1, 'contentWindow', {
+      configurable: true,
+      get: () => {
+        throw new DOMException('Unavailable', 'SecurityError');
+      },
+    });
+    cleanup = listenForChildSignals(true, ['https://child.example']);
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ action: 'available' }), '*');
+    iframe1.dispatchEvent(new Event('load'));
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: iframe2.contentWindow,
+        origin: 'https://child.example',
+        data: { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'ready' },
+      }),
+    );
+    expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'start' }), 'https://child.example');
+    stop();
+    expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'stop' }), '*');
+  });
+
   it('can acknowledge readiness without coordinating start and stop', () => {
     cleanup = listenForChildSignals(false);
     const post = (iframe1.contentWindow as any).postMessage as jest.Mock;
@@ -430,6 +474,17 @@ describe('listenForParentSignals', () => {
 
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it('announces readiness at setup and on availability even with no parent list', () => {
+    const post = jest.spyOn(window.parent, 'postMessage').mockImplementation(() => undefined);
+    const onStart = jest.fn();
+    cleanup = listenForParentSignals({ onStart, onStop: jest.fn() });
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ action: 'ready' }), '*');
+    post.mockClear();
+    dispatchMessage(window.parent, { ...start, action: 'available' }, parentOrigin);
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ action: 'ready' }), '*');
+    expect(onStart).not.toHaveBeenCalled();
   });
 
   it('calls onStop when a stop message arrives from window.parent', () => {

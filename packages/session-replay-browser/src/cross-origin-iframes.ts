@@ -42,9 +42,17 @@ function signal(target: Window | null, action: IframeMessage['action'], origin =
   }
 }
 
-function signalChildren(action: IframeMessage['action']) {
-  document.querySelectorAll('iframe').forEach((frame) => signal(frame.contentWindow, action));
+function childWindow(frame: HTMLIFrameElement) {
+  try {
+    return frame.contentWindow;
+  } catch {
+    // A sandboxed frame must not interrupt coordination with its siblings.
+    return null;
+  }
 }
+
+const children = () => Array.from(document.querySelectorAll('iframe'), childWindow);
+const signalChildren = (action: IframeMessage['action']) => children().forEach((child) => signal(child, action));
 
 function listen(scope: Window, receive: (data: IframeMessage, source: MessageEventSource, origin: string) => void) {
   function handler({ data, source, origin }: MessageEvent<IframeMessage>) {
@@ -57,8 +65,8 @@ function listen(scope: Window, receive: (data: IframeMessage, source: MessageEve
 /**
  * Manages the parent side of cross-origin iframe recording coordination.
  *
- * When the parent starts recording, it sends a start signal to all current child
- * iframes and captures load events from later iframe navigations.
+ * With a child list, announce availability only. A start requires a ready
+ * message from a listed, direct child and targets its exact origin.
  */
 export function listenForChildSignals(coordinateChildren = true, allowedChildOrigins?: readonly string[]) {
   const globalScope = getGlobalScope() as Window | undefined;
@@ -69,29 +77,29 @@ export function listenForChildSignals(coordinateChildren = true, allowedChildOri
   // message even when the application manages start/stop itself.
   const remove = listen(globalScope, ({ action, requestId }, source, origin) => {
     if (action !== 'ready' || !isAllowedOrigin(origin, allowedChildOrigins)) return;
-    const frame = Array.from(document.querySelectorAll('iframe')).find((f) => f.contentWindow === source);
+    const frame = children().find((child) => child === source);
     if (!frame) return;
     if (typeof requestId === 'string') {
-      signal(frame.contentWindow, 'confirm', origin, requestId);
+      signal(frame, 'confirm', origin, requestId);
     } else if (coordinateChildren) {
-      signal(frame.contentWindow, 'start', origin);
+      signal(frame, 'start', origin);
     }
   });
+  const initial = coordinateChildren && allowedChildOrigins === undefined ? 'start' : 'available';
+  signalChildren(initial);
+  if (!coordinateChildren) return remove;
   // load doesn't bubble. Capture it once for all connected frames, including
   // those inserted inside a container, without retaining removed elements.
   const onLoad = ({ target }: Event) => {
     if (target instanceof HTMLIFrameElement) {
-      signal(target.contentWindow, 'start');
+      signal(childWindow(target), initial);
     }
   };
-  if (coordinateChildren) document.addEventListener('load', onLoad, true);
-  signalChildren(coordinateChildren ? 'start' : 'available');
+  document.addEventListener('load', onLoad, true);
   return () => {
     remove();
-    if (coordinateChildren) {
-      document.removeEventListener('load', onLoad, true);
-      signalChildren('stop');
-    }
+    document.removeEventListener('load', onLoad, true);
+    signalChildren('stop');
   };
 }
 
@@ -127,7 +135,7 @@ export function listenForParentSignals(callbacks: {
       (allowedParentOrigins !== undefined && !isAllowedOrigin(origin, allowedParentOrigins))
     )
       return;
-    if (requestId && (action === 'available' || (!coordinateChildren && action === 'start'))) {
+    if (action === 'available' || (requestId && !coordinateChildren && action === 'start')) {
       ready();
     } else if (
       (coordinateChildren && action === 'start') ||
@@ -141,6 +149,8 @@ export function listenForParentSignals(callbacks: {
     }
   });
 
-  if (allowedParentOrigins !== undefined) ready();
+  // A listed child may finish initializing after the parent's load signal,
+  // even when the child itself does not configure a parent list.
+  ready();
   return remove;
 }
