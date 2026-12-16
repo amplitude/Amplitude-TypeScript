@@ -511,7 +511,12 @@ describe('SessionReplayPlugin', () => {
     });
 
     test('should forward crossOriginIframes to session-replay SDK', async () => {
-      const crossOriginIframes = { enabled: true, coordinateChildren: false };
+      const crossOriginIframes = {
+        enabled: true,
+        coordinateChildren: false,
+        allowedParentOrigins: ['https://parent.example'],
+        allowedChildOrigins: [],
+      } as const;
       const sessionReplay = new SessionReplayPlugin({ crossOriginIframes });
       await sessionReplay.setup?.(mockConfig, mockAmplitude);
 

@@ -68,6 +68,61 @@ describe('CrossOriginIframeCoordinator', () => {
     iframe2.remove();
   });
 
+  it.each([true, false])('answers only direct, listed children when coordination is %s', (coordinate) => {
+    const origin = 'https://child.example:8443';
+    const post = (iframe1.contentWindow as any).postMessage as jest.Mock;
+    coordinator.start(coordinate, [origin]);
+    post.mockClear();
+    const ready = (source: Window | null, from: string, requestId?: string) => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source,
+          origin: from,
+          data: { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'ready', requestId },
+        }),
+      );
+    };
+    ready(iframe1.contentWindow, 'https://child.example', 'request');
+    window.dispatchEvent(new MessageEvent('message', { data: null }));
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'stop' } }),
+    );
+    ready(null, origin, 'request');
+    ready(window, origin, 'request');
+    expect(post).not.toHaveBeenCalled();
+    ready(iframe1.contentWindow, origin, 'request');
+    expect(post).toHaveBeenCalledWith(
+      { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'confirm', requestId: 'request' },
+      origin,
+    );
+    ready(iframe1.contentWindow, origin);
+    expect(post).toHaveBeenCalledTimes(coordinate ? 2 : 1);
+    expect(post).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: coordinate ? 'start' : 'confirm' }),
+      origin,
+    );
+    coordinator.stop();
+    post.mockClear();
+    ready(iframe1.contentWindow, origin, 'request');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('can acknowledge readiness without coordinating start and stop', () => {
+    coordinator.start(false);
+    const post = (iframe1.contentWindow as any).postMessage as jest.Mock;
+    expect(post).toHaveBeenCalledWith({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'available' }, '*');
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: iframe1.contentWindow,
+        origin: 'http://localhost:5173',
+        data: { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'ready', requestId: 'one' },
+      }),
+    );
+    coordinator.stop();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'confirm' }), 'http://localhost:5173');
+  });
+
   it('sends start signal to all existing iframes on start()', () => {
     coordinator.start();
     const pm1 = (iframe1.contentWindow as any).postMessage as jest.Mock;
@@ -249,10 +304,114 @@ describe('listenForParentSignals', () => {
     cleanup?.();
   });
 
-  function dispatchMessage(source: Window, data: unknown) {
-    const event = new MessageEvent('message', { data, source });
+  function dispatchMessage(source: Window, data: unknown, origin = '') {
+    const event = new MessageEvent('message', { data, source, origin });
     window.dispatchEvent(event);
   }
+
+  const parentOrigin = 'https://parent.example:8443';
+  const start = { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' };
+  const stop = { ...start, action: 'stop' };
+
+  it('accepts only the direct parent and its exact HTTP(S) origin for both signals', () => {
+    jest.spyOn(window.parent, 'postMessage').mockImplementation(() => undefined);
+    const onStart = jest.fn();
+    const onStop = jest.fn();
+    cleanup = listenForParentSignals({
+      onStart,
+      onStop,
+      allowedParentOrigins: [
+        'https://other.example',
+        parentOrigin,
+        '*',
+        'null',
+        'ftp://parent.example',
+        parentOrigin + '/',
+      ],
+    });
+    dispatchMessage({} as Window, start, parentOrigin);
+    for (const origin of [
+      'http://parent.example:8443',
+      'https://parent.example',
+      '*',
+      'null',
+      'ftp://parent.example',
+      parentOrigin + '/',
+    ]) {
+      dispatchMessage(window.parent, { ...start, origin: parentOrigin }, origin);
+      dispatchMessage(window.parent, stop, origin);
+    }
+    expect(onStart).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
+    dispatchMessage(window.parent, start, parentOrigin);
+    expect(onStart).toHaveBeenCalledWith(parentOrigin);
+    dispatchMessage(window.parent, stop, parentOrigin);
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start with an empty list, including when messaging fails', () => {
+    jest.spyOn(window.parent, 'postMessage').mockImplementation(() => {
+      throw new Error('unavailable');
+    });
+    const onStart = jest.fn();
+    cleanup = listenForParentSignals({ onStart, onStop: jest.fn(), allowedParentOrigins: [] });
+    dispatchMessage(window.parent, start, parentOrigin);
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    'requires a matching one-time reply for self-start when coordination is %s',
+    (coordinateChildren) => {
+      const post = jest.spyOn(window.parent, 'postMessage').mockImplementation(() => undefined);
+      const onStart = jest.fn();
+      const onStop = jest.fn();
+      const callbacks = {
+        allowedParentOrigins: [parentOrigin],
+        coordinateChildren,
+        startOnSetup: true,
+        onStart,
+        onStop,
+      };
+      cleanup = listenForParentSignals(callbacks);
+      const { requestId } = post.mock.calls[0][0] as { requestId: string };
+      expect(requestId).toBeTruthy();
+      expect(post).toHaveBeenCalledWith({ type: start.type, action: 'ready', requestId }, '*');
+      const reply = { type: start.type, action: 'confirm', requestId };
+      dispatchMessage(window.parent, { ...start, action: 'available' }, parentOrigin);
+      expect(post).toHaveBeenCalledTimes(2);
+      dispatchMessage(window.parent, reply, 'https://different.example');
+      dispatchMessage(window.parent, { ...reply, requestId: 'old' }, parentOrigin);
+      if (!coordinateChildren) {
+        dispatchMessage(window.parent, start, parentOrigin);
+        dispatchMessage(window.parent, stop, parentOrigin);
+      }
+      expect(onStop).not.toHaveBeenCalled();
+      expect(onStart).not.toHaveBeenCalled();
+      dispatchMessage(window.parent, reply, parentOrigin);
+      dispatchMessage(window.parent, reply, parentOrigin);
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onStart).toHaveBeenCalledWith(parentOrigin);
+      cleanup();
+      cleanup = listenForParentSignals(callbacks);
+      dispatchMessage(window.parent, reply, parentOrigin);
+      expect(onStart).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('drops an outstanding manual request on an authorized stop', () => {
+    const post = jest.spyOn(window.parent, 'postMessage').mockImplementation(() => undefined);
+    const onStart = jest.fn();
+    cleanup = listenForParentSignals({
+      onStart,
+      onStop: jest.fn(),
+      startOnSetup: true,
+      allowedParentOrigins: [parentOrigin],
+    });
+    const { requestId } = post.mock.calls[0][0] as { requestId: string };
+    dispatchMessage(window.parent, stop, parentOrigin);
+    dispatchMessage(window.parent, { ...start, action: 'confirm', requestId }, parentOrigin);
+    expect(onStart).not.toHaveBeenCalled();
+  });
 
   it('calls onStart when a start message arrives from window.parent', () => {
     const onStart = jest.fn();

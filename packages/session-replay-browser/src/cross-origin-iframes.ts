@@ -1,4 +1,4 @@
-import { getGlobalScope } from '@amplitude/analytics-core';
+import { getGlobalScope, UUID } from '@amplitude/analytics-core';
 import { CROSS_ORIGIN_IFRAME_MESSAGE_TYPE } from './constants';
 
 export function isInIframe(): boolean {
@@ -14,7 +14,25 @@ export function isInIframe(): boolean {
   }
 }
 
-type IframeMessage = { type: typeof CROSS_ORIGIN_IFRAME_MESSAGE_TYPE; action: 'start' | 'stop' };
+type IframeMessage = {
+  type: typeof CROSS_ORIGIN_IFRAME_MESSAGE_TYPE;
+  action: 'start' | 'stop' | 'available' | 'ready' | 'confirm';
+  requestId?: string;
+};
+
+function isAllowedOrigin(origin: string, origins?: readonly string[]): boolean {
+  try {
+    const url = new URL(origin);
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.origin === origin &&
+      !origin.includes('*') &&
+      (origins === undefined || (Array.isArray(origins) && origins.includes(origin)))
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Manages the parent side of cross-origin iframe recording coordination.
@@ -25,13 +43,39 @@ type IframeMessage = { type: typeof CROSS_ORIGIN_IFRAME_MESSAGE_TYPE; action: 's
  */
 export class CrossOriginIframeCoordinator {
   private mutationObserver: MutationObserver | undefined;
+  private removeResponder?: () => void;
   // Tracks pending load listeners for dynamically added iframes so stop() can cancel them.
   private pendingLoadListeners = new Map<HTMLIFrameElement, () => void>();
 
-  start() {
-    this.mutationObserver?.disconnect(); // guard against double-start
+  start(coordinateChildren = true, allowedChildOrigins?: readonly string[]) {
+    this.stop(); // guard against double-start, including pending load listeners
     const globalScope = getGlobalScope();
     if (!globalScope) {
+      return;
+    }
+    // Children can initialize after the load signal. Answer a data-free readiness
+    // message even when the application manages start/stop itself.
+    const respond = (event: MessageEvent) => {
+      const data = event.data as Partial<IframeMessage>;
+      if (data?.type !== CROSS_ORIGIN_IFRAME_MESSAGE_TYPE || data.action !== 'ready') return;
+      if (!event.source || !isAllowedOrigin(event.origin, allowedChildOrigins)) return;
+      const frame = Array.from(document.querySelectorAll('iframe')).find((f) => f.contentWindow === event.source);
+      if (!frame) return;
+      if (typeof data.requestId === 'string') {
+        this.sendToIframe(
+          frame,
+          { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'confirm', requestId: data.requestId },
+          event.origin,
+        );
+      } else if (coordinateChildren) {
+        this.sendToIframe(frame, { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' }, event.origin);
+      }
+    };
+    globalScope.addEventListener('message', respond);
+    this.removeResponder = () => globalScope.removeEventListener('message', respond);
+    if (!coordinateChildren) {
+      // A child's first readiness message may have preceded parent setup.
+      this.sendToAllIframes({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'available' });
       return;
     }
     this.sendToAllIframes({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' });
@@ -69,7 +113,10 @@ export class CrossOriginIframeCoordinator {
   }
 
   stop() {
-    this.mutationObserver?.disconnect();
+    this.removeResponder?.();
+    this.removeResponder = undefined;
+    if (!this.mutationObserver) return;
+    this.mutationObserver.disconnect();
     this.mutationObserver = undefined;
     // Cancel any start signals that were waiting for a pending iframe load.
     this.pendingLoadListeners.forEach((listener, iframe) => {
@@ -93,9 +140,9 @@ export class CrossOriginIframeCoordinator {
     iframes.forEach((iframe) => this.sendToIframe(iframe, message));
   }
 
-  private sendToIframe(iframe: HTMLIFrameElement, message: IframeMessage) {
+  private sendToIframe(iframe: HTMLIFrameElement, message: IframeMessage, targetOrigin = '*') {
     try {
-      iframe.contentWindow?.postMessage(message, '*');
+      iframe.contentWindow?.postMessage(message, targetOrigin);
     } catch {
       // Cross-origin postMessage can throw in some sandboxed environments; ignore.
     }
@@ -108,30 +155,56 @@ export class CrossOriginIframeCoordinator {
  *
  * Returns a cleanup function that removes the message listener.
  */
-export function listenForParentSignals(callbacks: { onStart: () => void; onStop: () => void }): () => void {
+export function listenForParentSignals(callbacks: {
+  allowedParentOrigins?: readonly string[];
+  coordinateChildren?: boolean;
+  startOnSetup?: boolean;
+  onStart: (parentTargetOrigin?: string) => void;
+  onStop: () => void;
+}): () => void {
   const globalScope = getGlobalScope() as Window | undefined;
   if (!globalScope) {
     return () => undefined;
   }
 
   const parentFrame = globalScope.parent;
+  const { allowedParentOrigins, coordinateChildren = true } = callbacks;
+  // Scope a self-start to this listener. A late reply after stop/re-init is not
+  // authorization for a later request, even from the same WindowProxy.
+  let requestId = callbacks.startOnSetup ? UUID() : undefined;
+  const ready = () => {
+    try {
+      parentFrame.postMessage({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'ready', requestId }, '*');
+    } catch {
+      // No parent confirmation: leave capture paused.
+    }
+  };
 
   function handler(event: MessageEvent) {
     // Only accept messages from the direct parent frame.
-    if (event.source !== parentFrame) {
+    if (!event.source || event.source !== parentFrame) {
       return;
     }
     const data = event.data as Partial<IframeMessage>;
     if (data?.type !== CROSS_ORIGIN_IFRAME_MESSAGE_TYPE) {
       return;
     }
-    if (data.action === 'start') {
-      callbacks.onStart();
-    } else if (data.action === 'stop') {
+    if (allowedParentOrigins !== undefined && !isAllowedOrigin(event.origin, allowedParentOrigins)) return;
+    if (requestId && (data.action === 'available' || (!coordinateChildren && data.action === 'start'))) {
+      ready();
+    } else if (
+      (coordinateChildren && data.action === 'start') ||
+      (requestId && data.action === 'confirm' && data.requestId === requestId)
+    ) {
+      requestId = undefined;
+      callbacks.onStart(allowedParentOrigins === undefined ? undefined : event.origin);
+    } else if (coordinateChildren && data.action === 'stop') {
+      requestId = undefined;
       callbacks.onStop();
     }
   }
 
   globalScope.addEventListener('message', handler);
+  if (allowedParentOrigins !== undefined) ready();
   return () => globalScope.removeEventListener('message', handler);
 }
