@@ -1,17 +1,18 @@
 import { getGlobalScope, UUID } from '@amplitude/analytics-core';
 import { CROSS_ORIGIN_IFRAME_MESSAGE_TYPE } from './constants';
 
-export function isInIframe(): boolean {
+function parentWindow(scope: Window) {
   try {
-    const globalScope = getGlobalScope() as Window | undefined;
-    if (!globalScope) {
-      return false;
-    }
-    return globalScope.parent !== globalScope;
+    return scope.parent;
   } catch {
-    // SecurityError accessing window.parent in some sandboxed environments
-    return true;
+    // Treat an inaccessible parent as a frame, but leave capture paused.
+    return null;
   }
+}
+
+export function isInIframe(): boolean {
+  const scope = getGlobalScope() as Window | undefined;
+  return !!scope && parentWindow(scope) !== scope;
 }
 
 type IframeMessage = {
@@ -117,11 +118,11 @@ export function listenForParentSignals(callbacks: {
   onStop: () => void;
 }): () => void {
   const globalScope = getGlobalScope() as Window | undefined;
-  if (!globalScope) {
+  const parentFrame = globalScope && parentWindow(globalScope);
+  if (!parentFrame) {
     return () => undefined;
   }
 
-  const parentFrame = globalScope.parent;
   const { allowedParentOrigins, coordinateChildren = true } = callbacks;
   // Scope a self-start to this listener. A late reply after stop/re-init is not
   // authorization for a later request, even from the same WindowProxy.

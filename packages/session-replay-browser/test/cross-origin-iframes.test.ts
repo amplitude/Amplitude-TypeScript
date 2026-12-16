@@ -540,6 +540,32 @@ describe('listenForParentSignals', () => {
     expect(onStart).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('leaves capture paused when parent access throws (coordination: %s)', (coordinateChildren) => {
+    const addEventListener = jest.fn();
+    const scope = {
+      addEventListener,
+      get parent(): Window {
+        throw new DOMException('Unavailable', 'SecurityError');
+      },
+    };
+    const spy = jest.spyOn(AnalyticsCore, 'getGlobalScope').mockReturnValue(scope as unknown as typeof globalThis);
+    const onStart = jest.fn();
+    try {
+      cleanup = listenForParentSignals({
+        allowedParentOrigins: [parentOrigin],
+        coordinateChildren,
+        startOnSetup: true,
+        onStart,
+        onStop: jest.fn(),
+      });
+      expect(addEventListener).not.toHaveBeenCalled();
+      expect(onStart).not.toHaveBeenCalled();
+      expect(cleanup).not.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('returns a no-op cleanup when getGlobalScope() returns null', () => {
     const spy = jest.spyOn(AnalyticsCore, 'getGlobalScope').mockReturnValue(null as any);
     const onStart = jest.fn();
