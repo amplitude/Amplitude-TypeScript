@@ -225,38 +225,24 @@ export class SessionReplayJoinedConfigGenerator {
         joinedPrivacyConfig.maskInputFn = localPrivacyConfig.maskInputFn;
       }
 
-      const privacyConfigSelectorMap = (privacyConfig: PrivacyConfig): Record<string, 'mask' | 'unmask' | 'block'> => {
-        const selectorMap: Record<string, 'mask' | 'unmask' | 'block'> = {};
+      // Last assignment wins for the same selector: block, then mask, then
+      // unmask within each config, with remote taking precedence over local.
+      const selectorKeys = ['blockSelector', 'maskSelector', 'unmaskSelector'] as const;
+      const selectorMap: Record<string, (typeof selectorKeys)[number]> = {};
+      [localPrivacyConfig, remotePrivacyConfig].forEach((privacyConfig) => {
         if (typeof privacyConfig.blockSelector === 'string') {
           privacyConfig.blockSelector = [privacyConfig.blockSelector];
         }
-
-        for (const selector of privacyConfig.blockSelector ?? []) {
-          selectorMap[selector] = 'block';
-        }
-        for (const selector of privacyConfig.maskSelector ?? []) {
-          selectorMap[selector] = 'mask';
-        }
-        for (const selector of privacyConfig.unmaskSelector ?? []) {
-          selectorMap[selector] = 'unmask';
-        }
-        return selectorMap;
-      };
-
-      const selectorMap: Record<string, 'mask' | 'unmask' | 'block'> = {
-        ...privacyConfigSelectorMap(localPrivacyConfig),
-        ...privacyConfigSelectorMap(remotePrivacyConfig),
-      };
-
-      for (const [selector, selectorType] of Object.entries(selectorMap)) {
-        if (selectorType === 'mask') {
-          joinedPrivacyConfig.maskSelector.push(selector);
-        } else if (selectorType === 'block') {
-          joinedPrivacyConfig.blockSelector.push(selector);
-        } else if (selectorType === 'unmask') {
-          joinedPrivacyConfig.unmaskSelector.push(selector);
-        }
-      }
+        selectorKeys.forEach((key) => {
+          const selectors = privacyConfig[key] ?? [];
+          for (let i = 0; i < selectors.length; i++) {
+            selectorMap[selectors[i]] = key;
+          }
+        });
+      });
+      Object.keys(selectorMap).forEach((selector) => {
+        joinedPrivacyConfig[selectorMap[selector]].push(selector);
+      });
 
       config.privacyConfig = removeInvalidSelectorsFromPrivacyConfig(
         joinedPrivacyConfig,
