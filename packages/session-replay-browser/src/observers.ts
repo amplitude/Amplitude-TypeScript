@@ -1,4 +1,4 @@
-import { getGlobalScope } from '@amplitude/analytics-core';
+import { FORBIDDEN_HEADERS, getGlobalScope, SAFE_HEADERS } from '@amplitude/analytics-core';
 
 import { type BodyCaptureRuleConfig, captureSerializedBody, isBodyCaptureEnabled } from './network-body-capture';
 import { truncateUtf8 } from './utils/utf8-byte-length';
@@ -38,11 +38,28 @@ export interface NetworkConfig {
 
 const DEFAULT_MAX_BODY_SIZE_BYTES = 10240; // 10KB
 
-const BINARY_CONTENT_TYPE_PREFIXES = ['image/', 'audio/', 'video/', 'application/octet-stream', 'font/'];
+const BINARY_CONTENT_TYPE = /^(image\/|audio\/|video\/|application\/octet-stream|font\/)/i;
 
-function isBinaryContentType(contentType: string | null): boolean {
-  if (!contentType) return false;
-  return BINARY_CONTENT_TYPE_PREFIXES.some((prefix) => contentType.toLowerCase().startsWith(prefix));
+function captureHeaders(headers: Headers): Record<string, string> {
+  const captured: Record<string, string> = {};
+  headers.forEach((value, name) => {
+    const key = name.toLowerCase();
+    if (SAFE_HEADERS.includes(key) && !FORBIDDEN_HEADERS.includes(key)) {
+      captured[key] = value;
+    }
+  });
+  return captured;
+}
+
+function captureUrl(url: string, path: string): string {
+  // Validate against a fixed base, but keep relative paths relative and omit fragments.
+  const parsed = new URL(url, 'https://example.invalid');
+  if (!parsed.search) return path;
+  // URLSearchParams tolerates invalid escapes; omit the query in that case.
+  decodeURIComponent(parsed.search);
+  const masked = new URLSearchParams();
+  parsed.searchParams.forEach((_, name) => masked.append(name, '***'));
+  return `${path}?${masked.toString()}`;
 }
 
 function serializeRequestBody(body: BodyInit | null | undefined): string | undefined {
@@ -60,19 +77,15 @@ function serializeRequestBody(body: BodyInit | null | undefined): string | undef
   return undefined;
 }
 
-function truncateToByteLimit(str: string, maxBytes: number): { value: string; truncated: boolean } {
-  return truncateUtf8(str, maxBytes);
-}
-
 export class NetworkObservers {
   private fetchObserver: (() => void) | null = null;
   private eventCallback?: NetworkEventCallback;
   private networkConfig?: NetworkConfig;
 
-  start(eventCallback: NetworkEventCallback, networkConfig?: NetworkConfig) {
+  start(eventCallback: NetworkEventCallback, networkConfig?: NetworkConfig, ignoredUrls: string[] = []) {
     this.eventCallback = eventCallback;
     this.networkConfig = networkConfig;
-    this.observeFetch();
+    this.observeFetch(ignoredUrls);
   }
 
   stop() {
@@ -86,98 +99,100 @@ export class NetworkObservers {
     this.eventCallback?.(event);
   }
 
-  private observeFetch() {
+  private observeFetch(ignoredUrls: string[]) {
     const globalScope = getGlobalScope();
     if (!globalScope) return;
 
     const originalFetch = globalScope.fetch;
     if (!originalFetch) return;
 
-    globalScope.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalScope.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const startTime = Date.now();
+      const request = typeof input === 'object' && 'url' in input ? input : undefined;
+      const rawUrl = request ? request.url : String(input);
+      if (ignoredUrls.some((prefix) => rawUrl.startsWith(prefix))) return originalFetch(input, init);
+
+      const path = rawUrl.split(/[?#]/, 1)[0];
       const requestEvent: NetworkRequestEvent = {
         timestamp: startTime,
         type: 'fetch',
-        method: init?.method || 'GET', // Fetch API defaulted to GET when no method is provided
-        url: input.toString(),
-        requestHeaders: init?.headers as Record<string, string>,
+        method: init?.method || request?.method || 'GET',
+        url: path,
       };
+      let captureResponseHeaders = false;
+      try {
+        const url = captureUrl(rawUrl, path);
+        const headers = init?.headers || request?.headers;
+        if (headers) requestEvent.requestHeaders = captureHeaders(new Headers(headers));
+        requestEvent.url = url;
+        captureResponseHeaders = true;
+      } catch {
+        // Leave only the path if the request metadata cannot be parsed.
+      }
 
-      // Capture request body if configured
-      const bodyConfig = this.networkConfig?.body;
-      if (bodyConfig && isBodyCaptureEnabled(bodyConfig.request)) {
+      const {
+        request: requestRule,
+        response: responseRule,
+        maxBodySizeBytes = DEFAULT_MAX_BODY_SIZE_BYTES,
+      } = this.networkConfig?.body ?? {};
+      if (isBodyCaptureEnabled(requestRule)) {
         const serialized = serializeRequestBody(init?.body);
         if (serialized !== undefined) {
-          const maxBytes = bodyConfig.maxBodySizeBytes ?? DEFAULT_MAX_BODY_SIZE_BYTES;
-          requestEvent.requestBody = captureSerializedBody(
-            serialized,
-            bodyConfig.request,
-            maxBytes,
-            truncateToByteLimit,
-          ).value;
+          const body = captureSerializedBody(serialized, requestRule, maxBodySizeBytes, truncateUtf8);
+          if (body) requestEvent.requestBody = body.value;
         }
       }
 
-      try {
-        const response = await originalFetch(input, init);
-        const endTime = Date.now();
-
-        requestEvent.status = response.status;
-        requestEvent.duration = endTime - startTime;
-
-        // Convert Headers
-        const headers: Record<string, string> = {};
-        response.headers.forEach((value, key) => {
-          headers[key] = value;
-        });
-        requestEvent.responseHeaders = headers;
-
-        if (bodyConfig && isBodyCaptureEnabled(bodyConfig.response)) {
-          const contentType = headers['content-type'] || null;
-          if (isBinaryContentType(contentType)) {
-            requestEvent.responseBodyStatus = 'skipped_binary';
-            this.notifyEvent(requestEvent);
-          } else {
-            const cloned = response.clone();
-            // Read body without blocking the response return to the caller
-            cloned.text().then(
-              (text) => {
-                const maxBytes = bodyConfig.maxBodySizeBytes ?? DEFAULT_MAX_BODY_SIZE_BYTES;
-                const { value, truncated } = captureSerializedBody(
-                  text,
-                  bodyConfig.response,
-                  maxBytes,
-                  truncateToByteLimit,
-                );
-                requestEvent.responseBody = value;
-                requestEvent.responseBodyStatus = truncated ? 'truncated' : 'captured';
-                this.notifyEvent(requestEvent);
-              },
-              () => {
-                requestEvent.responseBodyStatus = 'error';
-                this.notifyEvent(requestEvent);
-              },
-            );
+      return originalFetch(input, init).then(
+        (response) => {
+          requestEvent.status = response.status;
+          requestEvent.duration = Date.now() - startTime;
+          try {
+            if (captureResponseHeaders) requestEvent.responseHeaders = captureHeaders(response.headers);
+            if (isBodyCaptureEnabled(responseRule)) {
+              if (BINARY_CONTENT_TYPE.test(response.headers.get('content-type') || '')) {
+                requestEvent.responseBodyStatus = 'skipped_binary';
+              } else {
+                // Read a clone without blocking the response return to the caller.
+                response
+                  .clone()
+                  .text()
+                  .then(
+                    (text) => {
+                      const body = captureSerializedBody(text, responseRule, maxBodySizeBytes, truncateUtf8);
+                      if (body) {
+                        requestEvent.responseBody = body.value;
+                        requestEvent.responseBodyStatus = body.truncated ? 'truncated' : 'captured';
+                      }
+                      this.notifyEvent(requestEvent);
+                    },
+                    () => {
+                      requestEvent.responseBodyStatus = 'error';
+                      this.notifyEvent(requestEvent);
+                    },
+                  );
+                return response;
+              }
+            }
+          } catch {
+            delete requestEvent.requestHeaders;
+            delete requestEvent.responseHeaders;
+            requestEvent.url = path;
           }
-        } else {
           this.notifyEvent(requestEvent);
-        }
-
-        return response;
-      } catch (error) {
-        const endTime = Date.now();
-        requestEvent.duration = endTime - startTime;
-
-        // Capture error information
-        const typedError = error as Error;
-        requestEvent.error = {
-          name: typedError.name || 'UnknownError',
-          message: typedError.message || 'An unknown error occurred',
-        };
-
-        this.notifyEvent(requestEvent);
-        throw error;
-      }
+          return response;
+        },
+        (error: Error) => {
+          requestEvent.duration = Date.now() - startTime;
+          requestEvent.error = {
+            name: error.name || 'UnknownError',
+            // A rejected fetch can echo the original URL in its error message.
+            message: rawUrl.includes('?') ? 'Failed to fetch' : error.message || 'An unknown error occurred',
+          };
+          this.notifyEvent(requestEvent);
+          throw error;
+        },
+      );
     };
 
     this.fetchObserver = () => {

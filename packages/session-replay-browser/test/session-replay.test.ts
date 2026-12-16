@@ -3039,6 +3039,37 @@ describe('SessionReplay', () => {
   });
 
   describe('initialize', () => {
+    test.each([
+      { source: 'direct opt-out', optOut: true, identityOptOut: undefined, posts: 0 },
+      { source: 'Analytics opt-out', optOut: false, identityOptOut: true, posts: 0 },
+      { source: 'opt-in', optOut: false, identityOptOut: undefined, posts: 1 },
+    ])('recovers prior IndexedDB events according to $source', async ({ optOut, identityOptOut, posts }) => {
+      const previous = (await SessionReplayIDB.SessionReplayEventsIDBStore.new('replay', {
+        loggerProvider: mockLoggerProvider,
+        apiKey,
+      }))!;
+      await previous.storeSendingEvents(99, [mockEventString]);
+      if (identityOptOut !== undefined) {
+        jest.spyOn(AnalyticsCore, 'getAnalyticsConnector').mockReturnValue({
+          identityStore: { getIdentity: () => ({ optOut: identityOptOut }) },
+        } as unknown as ReturnType<typeof AnalyticsCore.getAnalyticsConnector>);
+      }
+      await sessionReplay.init(apiKey, {
+        ...mockOptions,
+        instanceName: identityOptOut === undefined ? undefined : 'analytics',
+        optOut,
+        useWebWorker: false,
+        enableTransportCompression: false,
+      }).promise;
+      // Queue a read behind the init drain before advancing the upload timer.
+      await previous.getSequencesToSend();
+      await jest.runAllTimersAsync();
+      const trackPost = [expect.stringContaining('/sessions/v2/track?'), expect.objectContaining({ method: 'POST' })];
+      expect(jest.mocked(global.fetch).mock.calls).toEqual(posts ? [trackPost] : []);
+      const stored = expect.objectContaining({ sessionId: 99, events: [mockEventString] });
+      expect(await previous.getSequencesToSend()).toEqual(posts ? [] : [stored]);
+    });
+
     test('should return early if session id not set', async () => {
       await sessionReplay.init(apiKey, mockOptions).promise;
       if (!sessionReplay.eventsManager || !sessionReplay.identifiers) {
@@ -5642,11 +5673,8 @@ describe('SessionReplay', () => {
 
       expect(addCustomRRWebEventSpy).toHaveBeenCalledWith(CustomRRwebEvent.FETCH_REQUEST, mockNetworkEvent);
 
-      // Requests to the SR track URL should be filtered out
-      addCustomRRWebEventSpy.mockClear();
-      const trackUrlEvent = { ...mockNetworkEvent, url: 'https://api-sr.amplitude.com/sessions/v2/track?foo=bar' };
-      startCallback(trackUrlEvent);
-      expect(addCustomRRWebEventSpy).not.toHaveBeenCalled();
+      // The observer checks these prefixes before sanitizing the request URL.
+      expect(mockStart.mock.calls[0][2]).toContain('https://api-sr.amplitude.com/sessions/v2/track');
 
       jest.dontMock('../src/observers');
     });

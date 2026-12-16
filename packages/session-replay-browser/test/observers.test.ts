@@ -1,3 +1,5 @@
+/** @jest-environment node */
+
 import { NetworkObservers, NetworkRequestEvent, NetworkConfig } from '../src/observers';
 import * as AnalyticsCore from '@amplitude/analytics-core';
 type PartialGlobal = Pick<typeof globalThis, 'fetch'>;
@@ -36,44 +38,86 @@ describe('NetworkObservers', () => {
   };
 
   describe('successful requests', () => {
-    it('should track successful fetch requests with headers', async () => {
-      // Create a simple mock response
-      const mockResponse = {
-        status: 200,
-        headers: {
-          forEach: (callback: (value: string, key: string) => void) => {
-            callback('application/json', 'content-type');
-            callback('test-server', 'server');
-          },
-        },
-      };
-      mockFetch.mockResolvedValue(mockResponse);
-
+    const headerFields = {
+      'Content-Type': 'application/json',
+      AuThorization: 'omitted',
+      COOKIE: 'omitted',
+      'Set-Cookie': 'omitted',
+      'X-Other': 'omitted',
+    };
+    it.each<[string, HeadersInit]>([
+      ['record', headerFields],
+      ['pairs', Object.entries(headerFields)],
+      ['Headers', new Headers(headerFields)],
+    ])('records only safe headers from %s and masks repeated query values', async (_, headers) => {
+      const response = new Response(null, { headers: headerFields });
+      mockFetch.mockResolvedValue(response);
       networkObservers.start(callback);
-
-      const requestHeaders = {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer token123',
-      };
-
-      await globalScope.fetch('https://api.example.com/data', {
-        method: 'POST',
-        headers: requestHeaders,
-      });
-
+      const url = '../items?name=one&name=two&empty=&flag&encoded%20key=a%26b#fragment';
+      const init = { method: 'POST', headers };
+      expect(await globalScope.fetch(url, init)).toBe(response);
+      expect(mockFetch).toHaveBeenCalledWith(url, init);
+      expect(new Headers(headers).get('authorization')).toBe('omitted');
+      expect(response.headers.get('x-other')).toBe('omitted');
       expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({
-        type: 'fetch',
-        method: 'POST',
-        url: 'https://api.example.com/data',
-        status: 200,
-        requestHeaders,
-        responseHeaders: {
-          'content-type': 'application/json',
-          server: 'test-server',
-        },
+      expect(events[0].url).toBe('../items?name=***&name=***&empty=***&flag=***&encoded+key=***');
+      expect(events[0].requestHeaders).toEqual({ 'content-type': 'application/json' });
+      expect(events[0].responseHeaders).toEqual({ 'content-type': 'application/json' });
+      expect(JSON.stringify(events)).not.toContain('omitted');
+    });
+
+    it('handles URL and Request inputs without consuming the request or changing header overrides', async () => {
+      const url = new URL('https://example.test/items?id=one');
+      const request = new Request(url, { method: 'POST', body: 'body', headers: headerFields });
+      mockFetch.mockResolvedValue(new Response());
+      networkObservers.start(callback);
+      await globalScope.fetch(url);
+      await globalScope.fetch(request);
+      await globalScope.fetch(request, { headers: { 'Cache-Control': 'no-cache' } });
+      expect(events.map((event) => event.url)).toEqual(Array(3).fill('https://example.test/items?id=***'));
+      expect(events[1].method).toBe('POST');
+      expect(events[1].requestHeaders).toEqual({ 'content-type': 'application/json' });
+      expect(events[2].requestHeaders).toEqual({ 'cache-control': 'no-cache' });
+      expect(request.bodyUsed).toBe(false);
+      expect(url.search).toBe('?id=one');
+    });
+
+    it('skips configured track prefixes before masking a URL', async () => {
+      const url = 'https://example.test/track?custom=one';
+      const response = new Response();
+      mockFetch.mockResolvedValue(response);
+      networkObservers.start(callback, undefined, [url]);
+      expect(await globalScope.fetch(new Request(url))).toBe(response);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(events).toEqual([]);
+    });
+
+    it.each([
+      ['https://[invalid?name=value', 'https://[invalid', headerFields],
+      ['/items?name=%zz', '/items', headerFields],
+      ['/items?name=value', '/items', { 'invalid header': 'test' }],
+    ] as const)('omits query and headers on metadata failure for %s', async (url, path, headers) => {
+      const response = new Response(null, { headers: headerFields });
+      mockFetch.mockResolvedValue(response);
+      networkObservers.start(callback);
+      expect(await globalScope.fetch(url, { headers })).toBe(response);
+      expect(mockFetch).toHaveBeenCalledWith(url, { headers });
+      expect(events[0].url).toBe(path);
+      expect(events[0]).not.toHaveProperty('requestHeaders');
+      expect(events[0]).not.toHaveProperty('responseHeaders');
+    });
+
+    it('returns the original response even if response metadata is unavailable', async () => {
+      const response = new Response();
+      jest.spyOn(response.headers, 'forEach').mockImplementation(() => {
+        throw new Error('unavailable');
       });
-      expect(events[0].duration).toBeGreaterThanOrEqual(0);
+      mockFetch.mockResolvedValue(response);
+      networkObservers.start(callback);
+      expect(await globalScope.fetch('/items?id=one', { headers: headerFields })).toBe(response);
+      expect(events[0].url).toBe('/items');
+      expect(events[0]).not.toHaveProperty('requestHeaders');
+      expect(events[0]).not.toHaveProperty('responseHeaders');
     });
 
     it('should track successful fetch requests without headers', async () => {
@@ -95,7 +139,6 @@ describe('NetworkObservers', () => {
         method: 'GET',
         url: 'https://api.example.com/data',
         status: 200,
-        requestHeaders: undefined,
         responseHeaders: {},
       });
       expect(events[0].duration).toBeGreaterThanOrEqual(0);
@@ -103,6 +146,16 @@ describe('NetworkObservers', () => {
   });
 
   describe('failed requests', () => {
+    it('preserves the original rejection without copying its query into the event', async () => {
+      const url = '/items?id=sample';
+      const error = new TypeError(`Failed to fetch ${url}`);
+      mockFetch.mockRejectedValue(error);
+      networkObservers.start(callback);
+      await expect(globalScope.fetch(url, { headers: { Cookie: 'omitted' } })).rejects.toBe(error);
+      expect(events[0].url).toBe('/items?id=***');
+      expect(JSON.stringify(events)).not.toMatch(/sample|omitted/);
+    });
+
     it('should track network errors', async () => {
       const networkError = new TypeError('Failed to fetch');
       mockFetch.mockRejectedValue(networkError);
@@ -178,7 +231,7 @@ describe('NetworkObservers', () => {
         body: '{"username":"alice","password":"secret"}',
       });
 
-      expect(JSON.parse(events[0].requestBody!)).toEqual({ username: 'alice' });
+      expect(events[0].requestBody).toBe('{"username":"alice"}');
     });
 
     it('should capture URLSearchParams request body', async () => {
@@ -361,15 +414,46 @@ describe('NetworkObservers', () => {
   });
 
   describe('response body capture', () => {
+    it.each([{ allowlist: ['/id'] }, { excludelist: ['/other'] }, { blocklist: ['/other'] }])(
+      'omits unsupported bodies and status when filtering with %j',
+      async (rule) => {
+        networkObservers.start(callback, { enabled: true, body: { request: rule, response: rule } });
+        const form = new FormData();
+        form.set('field', 'value');
+        const bodies = [new URLSearchParams('field=value'), form, 'plain text', '"scalar"', 'null'];
+        for (const body of bodies) {
+          const response = { status: 200, headers: new Headers(), clone: () => ({ text: async () => '<html/>' }) };
+          mockFetch.mockResolvedValue(response);
+          expect(await globalScope.fetch('/items', { method: 'POST', body })).toBe(response);
+        }
+        expect(events).toHaveLength(bodies.length);
+        for (const event of events) {
+          expect(event).not.toHaveProperty('requestBody');
+          expect(event).not.toHaveProperty('responseBody');
+          expect(event).not.toHaveProperty('responseBodyStatus');
+        }
+      },
+    );
+
+    it.each([
+      [8, '{"id":1}', 'captured'],
+      [5, '{"id"', 'truncated'],
+    ] as const)('applies the %d-byte limit after pruning', async (maxBodySizeBytes, expected, status) => {
+      const body = '{"other":"omitted","id":1}';
+      mockFetch.mockResolvedValue({ status: 200, headers: new Headers(), clone: () => ({ text: async () => body }) });
+      networkObservers.start(callback, {
+        enabled: true,
+        body: { request: { allowlist: ['/id'] }, response: { excludelist: ['/other'] }, maxBodySizeBytes },
+      });
+      await globalScope.fetch('/items', { method: 'POST', body });
+      expect(events[0]).toMatchObject({ requestBody: expected, responseBody: expected, responseBodyStatus: status });
+    });
+
     it('should capture response body with status "captured"', async () => {
       const mockClone = { text: jest.fn().mockResolvedValue('{"result":"ok"}') };
       const mockResponse = {
         status: 200,
-        headers: {
-          forEach: (cb: (value: string, key: string) => void) => {
-            cb('application/json', 'content-type');
-          },
-        },
+        headers: new Headers({ 'Content-Type': 'application/json' }),
         clone: jest.fn().mockReturnValue(mockClone),
       };
       mockFetch.mockResolvedValue(mockResponse);
@@ -388,11 +472,7 @@ describe('NetworkObservers', () => {
       const mockClone = { text: jest.fn().mockResolvedValue('hello world') };
       const mockResponse = {
         status: 200,
-        headers: {
-          forEach: (cb: (value: string, key: string) => void) => {
-            cb('text/plain', 'content-type');
-          },
-        },
+        headers: new Headers({ 'Content-Type': 'text/plain' }),
         clone: jest.fn().mockReturnValue(mockClone),
       };
       mockFetch.mockResolvedValue(mockResponse);
@@ -411,11 +491,7 @@ describe('NetworkObservers', () => {
       const mockClone = { text: jest.fn().mockResolvedValue('a🎉') };
       const mockResponse = {
         status: 200,
-        headers: {
-          forEach: (cb: (value: string, key: string) => void) => {
-            cb('text/plain', 'content-type');
-          },
-        },
+        headers: new Headers({ 'Content-Type': 'text/plain' }),
         clone: jest.fn().mockReturnValue(mockClone),
       };
       mockFetch.mockResolvedValue(mockResponse);
@@ -433,11 +509,7 @@ describe('NetworkObservers', () => {
       const mockClone = { text: jest.fn().mockResolvedValue('🎉hello') };
       const mockResponse = {
         status: 200,
-        headers: {
-          forEach: (cb: (value: string, key: string) => void) => {
-            cb('text/plain', 'content-type');
-          },
-        },
+        headers: new Headers({ 'Content-Type': 'text/plain' }),
         clone: jest.fn().mockReturnValue(mockClone),
       };
       mockFetch.mockResolvedValue(mockResponse);
@@ -453,11 +525,7 @@ describe('NetworkObservers', () => {
     it('should set responseBodyStatus to "skipped_binary" for binary content types', async () => {
       const mockResponse = {
         status: 200,
-        headers: {
-          forEach: (cb: (value: string, key: string) => void) => {
-            cb('image/png', 'content-type');
-          },
-        },
+        headers: new Headers({ 'Content-Type': 'image/png' }),
         clone: jest.fn(),
       };
       mockFetch.mockResolvedValue(mockResponse);
@@ -474,11 +542,7 @@ describe('NetworkObservers', () => {
       const mockClone = { text: jest.fn().mockRejectedValue(new Error('read error')) };
       const mockResponse = {
         status: 200,
-        headers: {
-          forEach: (cb: (value: string, key: string) => void) => {
-            cb('application/json', 'content-type');
-          },
-        },
+        headers: new Headers({ 'Content-Type': 'application/json' }),
         clone: jest.fn().mockReturnValue(mockClone),
       };
       mockFetch.mockResolvedValue(mockResponse);
@@ -511,9 +575,7 @@ describe('NetworkObservers', () => {
       const mockClone = { text: jest.fn().mockResolvedValue('plain text') };
       const mockResponse = {
         status: 200,
-        headers: {
-          forEach: jest.fn(), // no content-type emitted
-        },
+        headers: new Headers(),
         clone: jest.fn().mockReturnValue(mockClone),
       };
       mockFetch.mockResolvedValue(mockResponse);
@@ -546,11 +608,7 @@ describe('NetworkObservers', () => {
       const mockClone = { text: jest.fn().mockResolvedValue('response text') };
       const mockResponse = {
         status: 200,
-        headers: {
-          forEach: (cb: (value: string, key: string) => void) => {
-            cb('text/plain', 'content-type');
-          },
-        },
+        headers: new Headers({ 'Content-Type': 'text/plain' }),
         clone: jest.fn().mockReturnValue(mockClone),
       };
       mockFetch.mockResolvedValue(mockResponse);

@@ -47,6 +47,7 @@ export const createEventsManager = async <Type extends EventType>({
   storeType,
   trackDestinationWorkerScript,
   getSendDecision,
+  shouldOptOut = () => config.optOut,
 }: {
   config: SessionReplayJoinedConfig;
   type: Type;
@@ -57,6 +58,7 @@ export const createEventsManager = async <Type extends EventType>({
   storeType: StoreType;
   trackDestinationWorkerScript?: string;
   getSendDecision?: (sessionId: number) => SendDecision;
+  shouldOptOut?: () => boolean | undefined;
 }): Promise<EventsManagerWithBeacon<Type>> => {
   // Configurable per-single-event drop cap (defaults to MAX_SINGLE_EVENT_SIZE); enforced both
   // here as a pre-send backstop and at capture time in EventCompressor.
@@ -81,26 +83,14 @@ export const createEventsManager = async <Type extends EventType>({
   let usingIdbStore = false;
   let store!: EventsStore<number>;
 
-  const switchToMemoryStore = async () => {
+  const switchToMemoryStore = () => {
     if (!usingIdbStore) return;
     usingIdbStore = false;
     config.loggerProvider.warn('IDB store is experiencing repeated failures; falling back to in-memory event store.');
     const idbStore = store;
-    const sequences = lastKnownDeviceId ? await idbStore.getSequencesToSend() : undefined;
     store = getMemoryStore();
-    if (sequences && lastKnownDeviceId) {
-      const deviceId = lastKnownDeviceId;
-      sequences.forEach((seq) => {
-        sendEventsList({
-          sequenceId: seq.sequenceId,
-          events: seq.events,
-          sessionId: seq.sessionId,
-          deviceId: seq.deviceId ?? deviceId,
-          // These records live in the IDB store, not the memory store `store` now points at.
-          sequenceStore: idbStore,
-        });
-      });
-    }
+    // Switch even when recovery is disabled. Settle recovered rows against the original store.
+    if (lastKnownDeviceId) void sendStoredEvents({ deviceId: lastKnownDeviceId }, idbStore);
   };
 
   const getIdbStoreOrFallback = async (): Promise<EventsStore<number>> => {
@@ -110,9 +100,7 @@ export const createEventsManager = async <Type extends EventType>({
       maxInterval,
       maxPersistedEventsSize,
       apiKey: config.apiKey,
-      onPersistentFailure: () => {
-        void switchToMemoryStore();
-      },
+      onPersistentFailure: switchToMemoryStore,
     });
     if (!idb) {
       config.loggerProvider.log('Failed to initialize idb store, falling back to memory store.');
@@ -301,10 +289,12 @@ export const createEventsManager = async <Type extends EventType>({
       });
   };
 
-  const sendStoredEvents = async ({ deviceId }: { deviceId: string }) => {
+  const sendStoredEvents = async ({ deviceId }: { deviceId: string }, sequenceStore = store) => {
     lastKnownDeviceId = deviceId;
-    const sequencesToSend = await store.getSequencesToSend();
-    if (!sequencesToSend?.length) {
+    if (shouldOptOut()) return;
+    const sequencesToSend = await sequenceStore.getSequencesToSend();
+    // Consent may have changed while IndexedDB was reading. Leave unsent records in storage.
+    if (!sequencesToSend?.length || shouldOptOut()) {
       return;
     }
     config.loggerProvider.log(`Draining ${sequencesToSend.length} stored sequence(s) from previous session.`);
@@ -319,6 +309,7 @@ export const createEventsManager = async <Type extends EventType>({
     sequencesToSend.forEach((sequence) => {
       sendEventsList({
         sequenceId: sequence.sequenceId,
+        sequenceStore,
         events: sequence.events,
         sessionId: sequence.sessionId,
         // The device id the batch was first sent with keeps its original replay id. Records

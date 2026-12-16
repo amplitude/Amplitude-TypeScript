@@ -5,6 +5,70 @@ const validate = (selector: string) => {
 };
 
 describe('shared DOM privacy contract', () => {
+  test.each(['class="amp-mask"', 'data-amp-mask', 'class="configured"'])(
+    'prioritizes %s above nested shadow hosts over a local unmask',
+    (marker) => {
+      document.body.innerHTML = `<section ${marker}><div></div></section>`;
+      const host = document.querySelector('div');
+      if (!host) throw new Error('Missing host');
+      const inner = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
+      const root = inner.attachShadow({ mode: 'open' });
+      const text = root.appendChild(document.createElement('span'));
+      text.className = 'amp-unmask';
+      const input = root.appendChild(document.createElement('input'));
+      input.className = 'visible';
+      const callback = jest.fn();
+      for (const defaultMaskLevel of ['light', 'medium', 'conservative'] as const) {
+        const options = createPrivacyRecorderOptions({
+          defaultMaskLevel,
+          maskSelector: ['.configured'],
+          unmaskSelector: ['.visible'],
+          maskAttributes: ['title'],
+          maskTextFn: callback,
+          maskInputFn: callback,
+        });
+        expect(options.maskTextFn('one two', text)).toBe('*** ***');
+        expect(options.maskInputFn('value', input)).toBe('*****');
+        expect(options.maskAttributeFn('title', 'name', text)).toBe('****');
+        // Direct shadow-root text is delivered with its host by newer recorders.
+        expect(options.maskTextFn('direct', inner)).toBe('******');
+      }
+      expect(callback).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(['class="amp-unmask"', 'data-amp-unmask', 'class="visible"'])(
+    'applies %s on a host when no mask takes priority',
+    (marker) => {
+      document.body.innerHTML = `<div ${marker}></div>`;
+      const host = document.querySelector('div');
+      if (!host) throw new Error('Missing host');
+      const text = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('span'));
+      const options = createPrivacyRecorderOptions({ defaultMaskLevel: 'conservative', unmaskSelector: ['.visible'] });
+      expect(options.maskTextFn('shown', text)).toBe('shown');
+      text.setAttribute('data-amp-mask', '');
+      expect(options.maskTextFn('hidden', text)).toBe('******');
+    },
+  );
+
+  test('redacts explicitly routed text without a parent element', () => {
+    const options = createPrivacyRecorderOptions({ defaultMaskLevel: 'light' });
+    expect(options.maskTextFn('a b', null)).toBe('* *');
+  });
+
+  test('uses the supplied host for direct text on a light route with wildcard routing', () => {
+    const options = createPrivacyRecorderOptions({
+      defaultMaskLevel: 'light',
+      urlMaskLevels: [{ match: '/private/**', maskLevel: 'conservative' }],
+    });
+    const host = document.createElement('div');
+    host.attachShadow({ mode: 'open' }).append('text');
+    expect(options.maskTextSelector).toBe('*');
+    expect(options.maskTextFn('text', host)).toBe('text');
+    host.className = 'amp-mask';
+    expect(options.maskTextFn('text', host)).toBe('****');
+  });
+
   test('masking attributes on ancestors beat unmasking descendants', () => {
     document.body.innerHTML = '<section data-amp-mask><span data-amp-unmask>secret</span></section>';
     const element = document.querySelector('span');

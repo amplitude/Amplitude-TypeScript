@@ -89,6 +89,25 @@ describe('createEventsManager', () => {
   });
 
   describe('sendStoredEvents', () => {
+    test.each([true, false])('respects opt-out before or during a read (initial: %s)', async (initial) => {
+      let optOut = initial;
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([
+        { events: [mockEventString], sequenceId: 1, sessionId: 123 },
+      ]);
+      const manager = await createEventsManager({
+        config,
+        type: 'replay',
+        storeType: 'idb',
+        shouldOptOut: () => optOut,
+      });
+      const recovery = manager.sendStoredEvents({ deviceId: 'current-device' });
+      optOut = true;
+      await recovery;
+      expect(mockIDBStore.getSequencesToSend).toHaveBeenCalledTimes(initial ? 0 : 1);
+      expect(manager.trackDestination.sendEventsList).not.toHaveBeenCalled();
+      expect(mockIDBStore.cleanUpSessionEventsStore).not.toHaveBeenCalled();
+    });
+
     test('should read events from storage and send them', async () => {
       (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([
         { events: [mockEventString], sequenceId: 1, sessionId: 123 },
@@ -829,6 +848,31 @@ describe('createEventsManager', () => {
       expect(mockLoggerProvider.warn).toHaveBeenCalledWith(
         'IDB store is experiencing repeated failures; falling back to in-memory event store.',
       );
+    });
+
+    test.each([true, false])('still switches stores after opt-out (initial: %s)', async (initial) => {
+      let optOut = initial;
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([
+        { events: [mockEventString], sequenceId: 1, sessionId: 123 },
+      ]);
+      (mockIDBStore.addEventToCurrentSequence as jest.Mock).mockResolvedValue(undefined);
+      const manager = await createEventsManager({
+        config,
+        type: 'replay',
+        storeType: 'idb',
+        shouldOptOut: () => optOut,
+      });
+      const event = { event: { type: 'replay' as const, data: mockEventString }, sessionId: 123, deviceId: 'device' };
+      manager.addEvent(event);
+      capturedOnPersistentFailure?.();
+      optOut = true;
+      await Promise.resolve();
+      expect(mockIDBStore.getSequencesToSend).toHaveBeenCalledTimes(initial ? 0 : 1);
+      expect(manager.trackDestination.sendEventsList).not.toHaveBeenCalled();
+      expect(mockIDBStore.cleanUpSessionEventsStore).not.toHaveBeenCalled();
+      optOut = false;
+      manager.addEvent(event);
+      expect(mockIDBStore.addEventToCurrentSequence).toHaveBeenCalledTimes(1);
     });
 
     test('drains and sends pending IDB sequences when falling back', async () => {
