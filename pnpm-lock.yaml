@@ -28,7 +28,7 @@ overrides:
 
 patchedDependencies:
   lerna@9.0.7: 577b038645748a5d98db6bf4c6f6f7d60328b2ef6065231443044891a6997a1b
-  node-gyp@12.4.0: d806fe3b994920a017b9374925a4e0c8d0dfb8421ee99d287571aa415d0ea2a0
+  node-gyp@12.4.0: ab07dc3f97b15426d79c3f9fc08531fc289b988d3eea5ba1278f8fb223f2208b
   pacote@21.0.1: 4d23291a34e0d705ba39c00ecab6da2c7b523bae640b1e8a1e9c3a6c2414663d
   pacote@21.5.2: 4d23291a34e0d705ba39c00ecab6da2c7b523bae640b1e8a1e9c3a6c2414663d
 
@@ -16296,7 +16296,7 @@ snapshots:
       '@npmcli/node-gyp': 5.0.0
       '@npmcli/package-json': 7.0.2
       '@npmcli/promise-spawn': 9.0.2
-      node-gyp: 12.4.0(patch_hash=d806fe3b994920a017b9374925a4e0c8d0dfb8421ee99d287571aa415d0ea2a0)
+      node-gyp: 12.4.0(patch_hash=ab07dc3f97b15426d79c3f9fc08531fc289b988d3eea5ba1278f8fb223f2208b)
       proc-log: 6.1.0
       which: 6.0.1
 
@@ -24014,7 +24014,7 @@ snapshots:
 
   node-forge@1.4.2: {}
 
-  node-gyp@12.4.0(patch_hash=d806fe3b994920a017b9374925a4e0c8d0dfb8421ee99d287571aa415d0ea2a0):
+  node-gyp@12.4.0(patch_hash=ab07dc3f97b15426d79c3f9fc08531fc289b988d3eea5ba1278f8fb223f2208b):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
