@@ -974,6 +974,21 @@ describe('react-native-client', () => {
       expect(plainRequest.headers).not.toHaveProperty('Content-Encoding');
       expect(plainRequest.body).toBe(compressedRequest.body);
     });
+
+    test.each([
+      [false, 1],
+      [true, 2],
+    ] as const)('stops after a plain upload returns HTTP 415 (compression enabled: %s)', async (enabled, attempts) => {
+      Platform.OS = 'ios';
+      const fetchMock = jest.fn().mockResolvedValue({ status: 415, text: async () => 'Unsupported Media Type' });
+      global.fetch = Object.assign(fetchMock, { polyfill: true }) as typeof fetch;
+
+      const { transportProvider } = Config.getDefaultConfig();
+      const result = await transportProvider.send(customServerUrl, { api_key: API_KEY, events: [] }, enabled);
+
+      expect(fetchMock).toHaveBeenCalledTimes(attempts);
+      expect(result).toMatchObject({ statusCode: 415, status: Status.Invalid });
+    });
   });
 
   describe('identify', () => {

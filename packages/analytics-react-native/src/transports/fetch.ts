@@ -1,4 +1,4 @@
-import { FetchTransport } from '@amplitude/analytics-core';
+import { BaseTransport, Payload, Response } from '@amplitude/analytics-core';
 import { Platform } from 'react-native';
 
 function usesReactNativeXhr(): boolean {
@@ -12,26 +12,38 @@ function usesReactNativeXhr(): boolean {
   );
 }
 
-export class ReactNativeFetchTransport extends FetchTransport {
-  protected async post(serverUrl: string, options: RequestInit, shouldCompressUploadBody?: boolean) {
-    const nativeFetch = fetch as typeof fetch & { polyfill?: boolean };
+function supportsNativeGzip(): boolean {
+  const usesFetchPolyfill = (fetch as typeof fetch & { polyfill?: boolean }).polyfill === true;
+  return usesFetchPolyfill && ['android', 'ios'].includes(Platform.OS) && usesReactNativeXhr();
+}
 
-    if (
-      !shouldCompressUploadBody ||
-      nativeFetch.polyfill !== true ||
-      !['android', 'ios'].includes(Platform.OS) ||
-      !usesReactNativeXhr() ||
-      typeof options.body !== 'string'
-    ) {
-      return super.post(serverUrl, options);
+export class ReactNativeFetchTransport extends BaseTransport {
+  override async send(serverUrl: string, payload: Payload, shouldCompressUploadBody = false): Promise<Response | null> {
+    if (typeof fetch === 'undefined') {
+      throw new Error('FetchTransport is not supported');
     }
 
-    // React Native's fetch polyfill delegates to native networking, which gzips string bodies with this header.
-    // Keep the original JSON available in case the server explicitly rejects the content encoding.
-    const response = await super.post(serverUrl, {
-      ...options,
-      headers: { ...options.headers, 'Content-Encoding': 'gzip' },
+    // React Native's native networking layer gzips string bodies when it sees this header.
+    const body = JSON.stringify(payload);
+    const useGzip = shouldCompressUploadBody && typeof body === 'string' && supportsNativeGzip();
+    const headers = { 'Content-Type': 'application/json', Accept: '*/*' };
+    let response = await fetch(serverUrl, {
+      method: 'POST',
+      headers: useGzip ? { ...headers, 'Content-Encoding': 'gzip' } : headers,
+      body,
     });
-    return response.status === 415 ? super.post(serverUrl, options) : response;
+
+    // A custom endpoint may reject gzip without including the HTTP status in its JSON.
+    if (useGzip && response.status === 415) {
+      response = await fetch(serverUrl, { method: 'POST', headers, body });
+    }
+
+    const responseText = await response.text();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+      return this.buildResponse(JSON.parse(responseText));
+    } catch {
+      return this.buildResponse({ code: response.status });
+    }
   }
 }
