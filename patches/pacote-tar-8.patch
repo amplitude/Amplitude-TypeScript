@@ -1,7 +1,7 @@
 diff --git a/lib/fetcher.js b/lib/fetcher.js
 --- a/lib/fetcher.js
 +++ b/lib/fetcher.js
-@@ -382,26 +382,11 @@
+@@ -382,26 +382,17 @@
    }
 
 -  #extract (dest, tarball) {
@@ -27,7 +27,13 @@ diff --git a/lib/fetcher.js b/lib/fetcher.js
 -    tarball.pipe(extractor)
 -    return p
 +  async #extract (dest, tarball) {
-+    await tar.x({ ...this.#tarxOptions({ cwd: dest }), input: tarball })
++    // tar stops at the archive end marker and pauses the Minipass stream.
++    // Drain the remaining bytes so integrity checks and cache writes finish.
++    await Promise.all([
++      tarball.promise(),
++      tar.x({ ...this.#tarxOptions({ cwd: dest }), input: tarball })
++        .finally(() => tarball.resume()),
++    ])
 +    return {
 +      resolved: this.resolved,
 +      integrity: this.integrity && String(this.integrity),
