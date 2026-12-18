@@ -1,0 +1,49 @@
+diff --git a/build/src/utils/npm.js b/build/src/utils/npm.js
+--- a/build/src/utils/npm.js
++++ b/build/src/utils/npm.js
+@@ -61,5 +61,5 @@
+ }
+ function _tar() {
+-    const data = /*#__PURE__*/ _interopRequireDefault(require("tar"));
++    const data = /*#__PURE__*/ require("tar");
+     _tar = function() {
+         return data;
+@@ -171,10 +171,15 @@
+         hash.update(chunk);
+     });
+-    await pipeline(stream, transformStream, _tar().default.extract({
+-        cwd,
+-        filter,
+-        onentry: (0, _createFileTransform.createEntryResolver)(name),
+-        strip: strip ?? 1
+-    }, fileList));
++    await pipeline(stream, transformStream, async (input)=>{
++        // tar may stop at the end marker before the checksum has seen all bytes.
++        await _tar().extract({
++            input: input.iterator({ destroyOnReturn: false }),
++            cwd,
++            filter,
++            onentry: (0, _createFileTransform.createEntryResolver)(name),
++            strip: strip ?? 1
++        }, fileList);
++        await _stream().promises.finished(input.resume());
++    });
+     return hash.digest("hex");
+ }
+diff --git a/build/src/utils/tar.js b/build/src/utils/tar.js
+--- a/build/src/utils/tar.js
++++ b/build/src/utils/tar.js
+@@ -15,5 +15,5 @@
+ }
+ function _tar() {
+-    const data = /*#__PURE__*/ _interopRequireDefault(require("tar"));
++    const data = /*#__PURE__*/ require("tar");
+     _tar = function() {
+         return data;
+@@ -87,5 +87,5 @@
+     // tar node module has previously had problems with big files, and seems to
+     // be slower, so only use it as a backup.
+-    await _tar().default.extract({
++    await _tar().extract({
+         file: input,
+         cwd: output
