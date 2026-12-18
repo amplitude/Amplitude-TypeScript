@@ -383,6 +383,6 @@ export function recordLog(level: RecordLogLevel, message: string, timestamp?: nu
     // caller may route back into recordLog.
     if (hasReportedRecordLogFailure) return;
     hasReportedRecordLogFailure = true;
-    logger.error('recordLog failed; further failures are not reported. Rebuild the app if native is outdated.', error);
+    logger.error('recordLog failed; further failures are not reported.', error);
   }
 }
