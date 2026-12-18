@@ -7,7 +7,7 @@ export { Revenue, IRevenue, RevenueProperty } from './revenue';
 export { Destination } from './plugins/destination';
 export { Heartbeat, getHeartbeatInstance } from './heartbeat';
 export { IdentityEventSender } from './plugins/identity';
-export { Config, RequestMetadata } from './config';
+export { Config, createServerConfig, RequestMetadata } from './config';
 export { IConfig } from './types/config/core-config';
 export { Logger, ILogger, LogConfig } from './logger';
 export { getGlobalScope } from './global-scope';
@@ -74,7 +74,15 @@ export {
 } from './remote-config/remote-config';
 
 export { LogLevel } from './types/loglevel';
-export { AMPLITUDE_PREFIX, STORAGE_PREFIX, DEFAULT_PAGE_VIEW_EVENT } from './types/constants';
+export {
+  AMPLITUDE_PREFIX,
+  STORAGE_PREFIX,
+  DEFAULT_PAGE_VIEW_EVENT,
+  AMPLITUDE_SERVER_URL,
+  EU_AMPLITUDE_SERVER_URL,
+  AMPLITUDE_BATCH_SERVER_URL,
+  EU_AMPLITUDE_BATCH_SERVER_URL,
+} from './types/constants';
 export { Storage, StorageData, IdentityStorageType, CookieStorageConfig } from './types/storage';
 export { consoleObserver } from './observers/console';
 export {
