@@ -47,6 +47,7 @@ export const createEventsManager = async <Type extends EventType>({
   storeType,
   trackDestinationWorkerScript,
   getSendDecision,
+  shouldOptOut = () => config.optOut,
 }: {
   config: SessionReplayJoinedConfig;
   type: Type;
@@ -57,6 +58,7 @@ export const createEventsManager = async <Type extends EventType>({
   storeType: StoreType;
   trackDestinationWorkerScript?: string;
   getSendDecision?: (sessionId: number) => SendDecision;
+  shouldOptOut?: () => boolean | undefined;
 }): Promise<EventsManagerWithBeacon<Type>> => {
   // Configurable per-single-event drop cap (defaults to MAX_SINGLE_EVENT_SIZE); enforced both
   // here as a pre-send backstop and at capture time in EventCompressor.
@@ -81,26 +83,14 @@ export const createEventsManager = async <Type extends EventType>({
   let usingIdbStore = false;
   let store!: EventsStore<number>;
 
-  const switchToMemoryStore = async () => {
+  const switchToMemoryStore = () => {
     if (!usingIdbStore) return;
     usingIdbStore = false;
     config.loggerProvider.warn('IDB store is experiencing repeated failures; falling back to in-memory event store.');
     const idbStore = store;
-    const sequences = lastKnownDeviceId ? await idbStore.getSequencesToSend() : undefined;
     store = getMemoryStore();
-    if (sequences && lastKnownDeviceId) {
-      const deviceId = lastKnownDeviceId;
-      sequences.forEach((seq) => {
-        sendEventsList({
-          sequenceId: seq.sequenceId,
-          events: seq.events,
-          sessionId: seq.sessionId,
-          deviceId: seq.deviceId ?? deviceId,
-          // These records live in the IDB store, not the memory store `store` now points at.
-          sequenceStore: idbStore,
-        });
-      });
-    }
+    // Switch even when recovery is disabled. Settle recovered rows against the original store.
+    if (lastKnownDeviceId) void sendStoredEvents({ deviceId: lastKnownDeviceId }, idbStore);
   };
 
   const getIdbStoreOrFallback = async (): Promise<EventsStore<number>> => {
@@ -110,9 +100,7 @@ export const createEventsManager = async <Type extends EventType>({
       maxInterval,
       maxPersistedEventsSize,
       apiKey: config.apiKey,
-      onPersistentFailure: () => {
-        void switchToMemoryStore();
-      },
+      onPersistentFailure: switchToMemoryStore,
     });
     if (!idb) {
       config.loggerProvider.log('Failed to initialize idb store, falling back to memory store.');
@@ -175,21 +163,12 @@ export const createEventsManager = async <Type extends EventType>({
   /**
    * Immediately sends events to the track destination.
    */
-  const sendEventsList = ({
-    events: rawEvents,
-    sessionId,
-    deviceId,
-    sequenceId,
-    // The store this batch's record lives in. Bound now: a mid-page fallback to the memory store
-    // reassigns `store`, and its sequence ids overlap with the IDB store's.
-    sequenceStore = store,
-  }: {
-    events: string[];
-    sessionId: string | number;
-    deviceId: string;
-    sequenceId?: number;
-    sequenceStore?: EventsStore<number>;
-  }) => {
+  const sendEventsList = (
+    { events: rawEvents, sessionId, sequenceId }: { events: string[]; sessionId: string | number; sequenceId?: number },
+    deviceId: string,
+    // Bind the store before the async operation: IDB and memory sequence ids can overlap.
+    sequenceStore: EventsStore<number>,
+  ) => {
     // Backstop for events that entered IDB before the per-event size guard in
     // addCompressedEventToManager (e.g. stored by a previous SDK version or via
     // storeCurrentSequence/sendStoredEvents which bypass the capture-time check).
@@ -263,7 +242,7 @@ export const createEventsManager = async <Type extends EventType>({
     heldBySession.delete(sessionId);
     held.forEach((seq) => {
       // No sequenceId: the store entry was already cleaned up when the batch was held.
-      sendEventsList({ events: seq.events, sessionId, deviceId });
+      sendEventsList({ events: seq.events, sessionId }, deviceId, store);
       advanceBeaconWindow(sessionId, seq.beaconEndIdx);
     });
   };
@@ -280,7 +259,8 @@ export const createEventsManager = async <Type extends EventType>({
     // Snapshot the absolute end-index before the async store read so that any events
     // pushed after this point are NOT considered sent and remain in the beacon buffer.
     const snapshotAbsIdx = nextBeaconIdx;
-    store
+    const sequenceStore = store;
+    sequenceStore
       .storeCurrentSequence(sessionId, deviceId)
       .then((currentSequence) => {
         // Inside the .then so batches held by earlier, still-pending addEvent calls are
@@ -288,12 +268,7 @@ export const createEventsManager = async <Type extends EventType>({
         releaseHeldSequences(sessionId, deviceId);
         if (currentSequence) {
           advanceBeaconWindow(sessionId, snapshotAbsIdx);
-          sendEventsList({
-            sequenceId: currentSequence.sequenceId,
-            events: currentSequence.events,
-            sessionId: currentSequence.sessionId,
-            deviceId,
-          });
+          sendEventsList(currentSequence, deviceId, sequenceStore);
         }
       })
       .catch((e) => {
@@ -301,10 +276,12 @@ export const createEventsManager = async <Type extends EventType>({
       });
   };
 
-  const sendStoredEvents = async ({ deviceId }: { deviceId: string }) => {
+  const sendStoredEvents = async ({ deviceId }: { deviceId: string }, sequenceStore = store) => {
     lastKnownDeviceId = deviceId;
-    const sequencesToSend = await store.getSequencesToSend();
-    if (!sequencesToSend?.length) {
+    if (shouldOptOut()) return;
+    const sequencesToSend = await sequenceStore.getSequencesToSend();
+    // Consent may have changed while IndexedDB was reading. Leave unsent records in storage.
+    if (!sequencesToSend?.length || shouldOptOut()) {
       return;
     }
     config.loggerProvider.log(`Draining ${sequencesToSend.length} stored sequence(s) from previous session.`);
@@ -317,14 +294,8 @@ export const createEventsManager = async <Type extends EventType>({
       trackDestination.markCoalesceNextFlush();
     }
     sequencesToSend.forEach((sequence) => {
-      sendEventsList({
-        sequenceId: sequence.sequenceId,
-        events: sequence.events,
-        sessionId: sequence.sessionId,
-        // The device id the batch was first sent with keeps its original replay id. Records
-        // from older SDK versions (and batches promoted from another tab) have none.
-        deviceId: sequence.deviceId ?? deviceId,
-      });
+      // Prefer the original device id, which older records and promoted batches can lack.
+      sendEventsList(sequence, sequence.deviceId ?? deviceId, sequenceStore);
     });
   };
 
@@ -346,7 +317,8 @@ export const createEventsManager = async <Type extends EventType>({
     // including) this event so that it starts the next pending window.
     const absIdx = nextBeaconIdx++;
     beaconBuffer.push({ sessionId, idx: absIdx, data: event.data });
-    store
+    const sequenceStore = store;
+    sequenceStore
       .addEventToCurrentSequence(sessionId, event.data, deviceId)
       .then((sequenceToSend) => {
         if (decision === 'send') {
@@ -366,7 +338,7 @@ export const createEventsManager = async <Type extends EventType>({
             // the events in memory so they can still be sent once this session passes.
             // They stay in the beacon buffer: the page-leave beacon is gated on the same
             // threshold, and asyncSetSessionId drops the buffer on a session change.
-            store.cleanUpSessionEventsStore(sequenceToSend.sessionId, sequenceToSend.sequenceId).catch((e) => {
+            sequenceStore.cleanUpSessionEventsStore(sequenceToSend.sessionId, sequenceToSend.sequenceId).catch((e) => {
               config.loggerProvider.warn('Failed to clean up gated session replay sequence:', e);
             });
             if (decision === 'hold') holdSequence(sessionId, sequenceToSend.events, absIdx);
@@ -374,12 +346,7 @@ export const createEventsManager = async <Type extends EventType>({
           }
           // Events before absIdx belong to the split batch being sent; advance window.
           advanceBeaconWindow(sessionId, absIdx);
-          sendEventsList({
-            sequenceId: sequenceToSend.sequenceId,
-            events: sequenceToSend.events,
-            sessionId: sequenceToSend.sessionId,
-            deviceId,
-          });
+          sendEventsList(sequenceToSend, deviceId, sequenceStore);
         }
       })
       .catch((e) => {

@@ -398,6 +398,8 @@ The SDK can capture network requests made via `fetch` and include them as events
 
 Enable network capture via remote configuration by setting `sr_logging_config.network.enabled: true`. No code changes are required beyond the standard SDK initialization.
 
+For new recordings, the Network tab shows only request and response headers on the [Analytics `SAFE_HEADERS` list](../analytics-core/src/types/constants.ts), excluding `FORBIDDEN_HEADERS` (`authorization`, `cookie`, `set-cookie`). Header names are case-insensitive. The SDK records the URL path and query names, replaces every query value with `***` (for example, `/search?q=***&q=***`), and omits URL user information and fragments. This does not change the page's request or existing recordings.
+
 ### Capturing request and response bodies
 
 Body capture is a separate opt-in within network capture. To enable it, set `body.request` and/or `body.response` in the network config:
@@ -419,11 +421,15 @@ Body capture is a separate opt-in within network capture. To enable it, set `bod
 }
 ```
 
+Instead of `true`, either direction accepts a rule such as `request: { allowlist: ['/order/id'] }` or `response: { excludelist: ['/customer/email'] }`. The paths select JSON fields; exclusions take priority over allowed fields. A nonempty `excludelist` replaces the deprecated `blocklist`. If `excludelist` is empty or absent, `blocklist` still applies.
+
+With any nonempty list, only successfully filtered JSON objects and arrays are captured in that direction. Form data, URL-encoded bodies, plain text, HTML, JSON scalars, `null`, and bodies that cannot be filtered are omitted. The Network tab will no longer show those bodies for customers using lists. Omitted bodies have no body field or capture status. Without lists, body capture is unchanged.
+
 #### Behavior
 
 - **Request bodies**: Captured for `string`, `URLSearchParams`, and `FormData` body types. `Blob`, `ArrayBuffer`, and `ReadableStream` bodies are skipped.
 - **Response bodies**: Captured after the response is received. Binary content types (`image/*`, `audio/*`, `video/*`, `application/octet-stream`, `font/*`) are skipped and the event will have `responseBodyStatus: 'skipped_binary'`.
-- **Truncation**: Bodies exceeding `maxBodySizeBytes` are truncated to fit within the limit (byte-accurate for multi-byte characters). The event will have `responseBodyStatus: 'truncated'`.
+- **Truncation**: After filtering, bodies exceeding `maxBodySizeBytes` are truncated to fit within the limit (byte-accurate for multi-byte characters). A truncated response has `responseBodyStatus: 'truncated'`.
 - **Errors**: If reading the response body fails, the event will have `responseBodyStatus: 'error'`.
 
 #### Network event fields
@@ -439,7 +445,7 @@ Body capture is a separate opt-in within network capture. To enable it, set `bod
 | `requestBody` | `string` | Request body (if body capture enabled) |
 | `responseBody` | `string` | Response body (if body capture enabled) |
 | `responseBodyStatus` | `string` | `'captured'`, `'truncated'`, `'skipped_binary'`, or `'error'` |
-| `error` | `object` | Error name and message if the request failed |
+| `error` | `object` | Error name and a generic `Failed to fetch` message. The caller receives the original rejection. |
 
 ## Releasing a Prerelease
 

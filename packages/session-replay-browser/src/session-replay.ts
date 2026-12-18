@@ -441,6 +441,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
       trackDestinationWorkerScript = trackDestinationScript;
     }
 
+    const shouldOptOut = () => this.shouldOptOut();
     let rrwebEventManager: EventsManagerWithBeacon<'replay'> | undefined;
     try {
       rrwebEventManager = await createEventsManager<'replay'>({
@@ -452,6 +453,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
         storeType,
         trackDestinationWorkerScript,
         getSendDecision: (sessionId) => this.getSendDecision(sessionId),
+        shouldOptOut,
       });
       this.rrwebEventManager = rrwebEventManager;
       managers.push({ name: 'replay', manager: rrwebEventManager });
@@ -472,6 +474,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
           payloadBatcher,
           storeType,
           trackDestinationWorkerScript,
+          shouldOptOut,
         });
         managers.push({ name: 'interaction', manager: interactionEventManager });
       } catch (error) {
@@ -1042,7 +1045,9 @@ export class SessionReplay implements AmplitudeSessionReplay {
       this.loggerProvider.log(`Session is not being recorded due to lack of device id.`);
       return Promise.resolve();
     }
-    this.eventsManager && shouldSendStoredEvents && void this.eventsManager.sendStoredEvents({ deviceId });
+    if (this.eventsManager && shouldSendStoredEvents && !this.shouldOptOut()) {
+      void this.eventsManager.sendStoredEvents({ deviceId });
+    }
 
     // On page load the Analytics SDK restores the previous session id even when it has
     // expired, and only starts a new one when its first event fires. Don't record under the
@@ -1419,10 +1424,13 @@ export class SessionReplay implements AmplitudeSessionReplay {
     const networkLoggingConfig = config.loggingConfig?.network;
     const trackUrl = getServerUrl(config.serverZone, config.trackServerUrl);
     const ignoredUrls = [SESSION_REPLAY_SERVER_URL, SESSION_REPLAY_EU_URL, SESSION_REPLAY_STAGING_URL, trackUrl];
-    this.networkObservers?.start((event: NetworkRequestEvent) => {
-      if (ignoredUrls.some((url) => event.url.startsWith(url))) return;
-      void this.addCustomRRWebEvent(CustomRRwebEvent.FETCH_REQUEST, event);
-    }, networkLoggingConfig);
+    this.networkObservers?.start(
+      (event: NetworkRequestEvent) => {
+        void this.addCustomRRWebEvent(CustomRRwebEvent.FETCH_REQUEST, event);
+      },
+      networkLoggingConfig,
+      ignoredUrls,
+    );
     const { interactionConfig, loggingConfig } = config;
 
     const hooks = interactionConfig?.enabled

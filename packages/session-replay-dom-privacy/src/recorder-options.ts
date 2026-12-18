@@ -23,14 +23,17 @@ export const getMaskTextSelectors = (config?: PrivacyConfig, url?: string): stri
 /** Lifecycle and URL observation belong to the caller. Replace the recorder when policy changes. */
 export const createPrivacyRecorderOptions = (config?: PrivacyConfig, getCurrentUrl: () => string = () => '') => {
   const blockSelector = getBlockSelectors(config);
+  const maskTextSelector = getMaskTextSelectors(config, getCurrentUrl());
   return {
     maskAllInputs: true,
     maskTextClass: 'amp-mask',
     blockClass: 'amp-block',
     blockSelector,
-    maskTextSelector: getMaskTextSelectors(config, getCurrentUrl()),
+    maskTextSelector,
     maskInputFn: maskFn('input', config, getCurrentUrl),
-    maskTextFn: maskFn('text', config, getCurrentUrl),
+    // Older recorders omit the parent for direct shadow text. Without wildcard
+    // routing, every text callback is the result of an explicit mask.
+    maskTextFn: maskFn('text', config, getCurrentUrl, maskTextSelector !== '*'),
     maskAttributeFn: maskAttributeFn(config, getCurrentUrl),
   };
 };

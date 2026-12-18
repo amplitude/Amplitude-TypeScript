@@ -26,11 +26,7 @@ const isMaskedForLevel = (elementType: 'input' | 'text', level: MaskLevel, eleme
         return true;
       }
 
-      if ((element as HTMLInputElement).autocomplete.startsWith('cc-')) {
-        return true;
-      }
-
-      return false;
+      return (element as HTMLInputElement).autocomplete.startsWith('cc-');
     }
     case 'medium':
       return elementType === 'input';
@@ -47,16 +43,24 @@ const isMaskedForLevel = (elementType: 'input' | 'text', level: MaskLevel, eleme
  */
 export const getEffectiveMaskLevel = (url: string | undefined, config: PrivacyConfig): MaskLevel => {
   if (url && config.urlMaskLevels) {
-    for (const rule of config.urlMaskLevels) {
-      if (globToRegex(rule.match).test(url)) {
-        return rule.maskLevel;
-      }
-    }
+    const match = config.urlMaskLevels.find((rule) => globToRegex(rule.match).test(url));
+    if (match) return match.maskLevel;
   }
   return config.defaultMaskLevel ?? DEFAULT_MASK_LEVEL;
 };
 
 type MaskDecision = 'explicit' | 'level' | 'none';
+
+// closest() searches only the current tree. Resume at each host, stopping at the document.
+const matchesAcrossRoots = (element: Element, marker: string, selectors?: string[]): boolean => {
+  let current = element;
+  for (;;) {
+    if (current.closest(marker) || selectors?.some((selector) => current.closest(selector))) return true;
+    const root = current.getRootNode() as ShadowRoot;
+    if (root.nodeType !== 11 || !root.host) return false;
+    current = root.host;
+  }
+};
 
 /**
  * Explains why an element is masked. `explicit` means code or config named the element
@@ -70,26 +74,12 @@ const getMaskDecision = (
   currentUrl?: string,
 ): MaskDecision => {
   if (element) {
-    // Element or parent is explicitly instrumented in code to mask
-    if (element.closest('.amp-mask, [data-amp-mask]')) {
+    // Check the full chain for masks before considering even a nearer unmask.
+    if (matchesAcrossRoots(element, '.amp-mask, [data-amp-mask]', config.maskSelector)) {
       return 'explicit';
     }
 
-    // Config has override for mask
-    const shouldMask = (config.maskSelector ?? []).some((selector) => element.closest(selector));
-    if (shouldMask) {
-      return 'explicit';
-    }
-
-    // Code or config has override to unmask
-    if (element.closest('.amp-unmask, [data-amp-unmask]')) {
-      return 'none';
-    }
-
-    // Here we are probably sent an element, but we want to match if they have a
-    // parent with an unmask selector.
-    const shouldUnmask = (config.unmaskSelector ?? []).some((selector) => element.closest(selector));
-    if (shouldUnmask) {
+    if (matchesAcrossRoots(element, '.amp-unmask, [data-amp-unmask]', config.unmaskSelector)) {
       return 'none';
     }
   }
@@ -135,8 +125,10 @@ export const maskFn =
     elementType: 'text' | 'input',
     config: PrivacyConfig = { defaultMaskLevel: DEFAULT_MASK_LEVEL },
     getCurrentUrl?: () => string,
+    maskMissingElement = false,
   ) =>
   (text: string, element: HTMLElement | null): string => {
+    if (!element && maskMissingElement) return redact(text);
     const decision = getMaskDecision(elementType, config, element, getCurrentUrl?.());
     if (decision === 'none') {
       return text;
@@ -162,6 +154,6 @@ export const maskAttributeFn = (config?: PrivacyConfig, getCurrentUrl?: () => st
     // still masks attributes on inputs/selects/textareas. For non-form elements, use
     // 'text' so medium leaves them visible.
     const elementType = ['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName) ? 'input' : 'text';
-    return isMasked(elementType, config, element, getCurrentUrl?.()) ? value.replace(/[^\s]/g, '*') : value;
+    return isMasked(elementType, config, element, getCurrentUrl?.()) ? redact(value) : value;
   };
 };
