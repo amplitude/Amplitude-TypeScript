@@ -149,6 +149,17 @@ export interface CrossOriginIframesConfig {
   coordinateChildren?: boolean;
 }
 
+export interface PreRecordingConfig {
+  enabled: boolean;
+  /**
+   * Cap on the pre-record buffer, in characters of serialized replay events (about bytes for
+   * mostly ASCII pages).
+   *
+   * @defaultValue 10000000
+   */
+  maxBufferBytes?: number;
+}
+
 export interface SessionReplayLocalConfig extends IConfig {
   /** Custom HTTP client for Replay uploads and remote config. Individual request handlers take precedence. */
   httpClient?: HttpClient;
@@ -327,6 +338,18 @@ export interface SessionReplayLocalConfig extends IConfig {
   crossOriginIframes?: CrossOriginIframesConfig;
   /** Interval in ms at which the SDK takes a full DOM snapshot. Disabled by default — periodic snapshots are expensive. Recommended value: 300000 (5 min). */
   fullSnapshotIntervalMs?: number;
+  /**
+   * Experimental: pre-recording for Targeted Replay Capture. Only takes effect when a targeting
+   * config is present. A session that has not matched any targeting condition yet is recorded
+   * from the start into a capped in-memory buffer instead of not being recorded. When it
+   * matches, the buffer is uploaded ahead of the rest of the replay, so the replay includes
+   * what happened before the trigger. A session that never matches uploads nothing.
+   *
+   * When the buffer reaches `maxBufferBytes`, its oldest part is dropped, so a long or busy
+   * session keeps only its most recent activity before the match. The buffer is not persisted:
+   * a full page load starts a new one.
+   */
+  preRecording?: PreRecordingConfig;
   /**
    * Controls how often the SDK splits buffered rrweb events into a sequence and dispatches
    * the resulting batch to the server. The interval starts at `minIntervalMs` and grows by

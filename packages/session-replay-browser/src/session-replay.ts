@@ -124,6 +124,8 @@ export class SessionReplay implements AmplitudeSessionReplay {
 
   // Cache the dynamically imported record function
   private recordFunction: RecordFunction | null = null;
+  /** Session whose pre-recording gave up because one full snapshot exceeded the buffer cap. */
+  private preRecordAbandonedSessionId: string | number | undefined;
   private semanticAdapter?: ReplaySemanticAdapter;
   private recordEventsInFlight = false;
   /**
@@ -350,11 +352,33 @@ export class SessionReplay implements AmplitudeSessionReplay {
    * no recorded verdict are sent, as before the gate existed.
    */
   private getSendDecision(sessionId: string | number): SendDecision {
-    if (this.config?.minSessionDurationMs === undefined) return 'send';
     if (this.identifiers?.sessionId !== undefined && String(sessionId) === String(this.identifiers.sessionId)) {
+      if (this.isPreRecording()) return 'buffer';
+      if (this.config?.minSessionDurationMs === undefined) return 'send';
       return this.isBelowMinSessionDuration() ? 'hold' : 'send';
     }
     return this.pastSessionGateVerdicts.get(String(sessionId)) === false ? 'drop' : 'send';
+  }
+
+  /**
+   * True while the current session is recorded only into the local pre-record buffer:
+   * pre-recording is on, a targeting config exists, and the session has not matched yet.
+   * Upload, Session Replay ID tagging and interaction events stay gated on getShouldRecord().
+   */
+  private isPreRecording(): boolean {
+    return !!this.config?.preRecording?.enabled && !!this.config.targetingConfig && !this.sessionTargetingMatch;
+  }
+
+  /** The non-targeting gates of getShouldRecord(), without its logging side effects. */
+  private canPreRecord(): boolean {
+    return (
+      this.isPreRecording() &&
+      this.preRecordAbandonedSessionId !== this.identifiers?.sessionId &&
+      !!this.identifiers?.sessionId &&
+      this.recordingEnabled &&
+      !!this.config?.captureEnabled &&
+      !this.shouldOptOut()
+    );
   }
 
   private getCurrentPageForTargeting(): SessionReplayTargetingInput['page'] {
@@ -443,6 +467,16 @@ export class SessionReplay implements AmplitudeSessionReplay {
         storeType,
         trackDestinationWorkerScript,
         getSendDecision: (sessionId) => this.getSendDecision(sessionId),
+        onPreRecordCheckout: () => {
+          if (this.isPreRecording()) this.recordFunction?.takeFullSnapshot(true);
+        },
+        onPreRecordAbandon: () => {
+          if (!this.isPreRecording()) return;
+          // Stop recording until the session matches; capture then starts at the match, as without
+          // pre-recording.
+          this.preRecordAbandonedSessionId = this.identifiers?.sessionId;
+          this.stopRecordingEvents();
+        },
       });
       this.rrwebEventManager = rrwebEventManager;
       managers.push({ name: 'replay', manager: rrwebEventManager });
@@ -586,11 +620,14 @@ export class SessionReplay implements AmplitudeSessionReplay {
 
     // Invalidate any in-flight URL-change re-evaluations from the previous session.
     this.latestUrlChangeTargetingEvaluationId++;
-    this.sessionTargetingMatch = false;
-    this.lastShouldRecordDecision = undefined; // Reset targeting decision for new session
+    // Read before resetting the match, so a matched previous session still flushes its tail and
+    // an unmatched pre-recorded one gets a `drop` verdict.
+    const previousWasPreRecording = this.isPreRecording();
     if (previousSessionId) {
       this.sendEvents(previousSessionId);
     }
+    this.sessionTargetingMatch = false;
+    this.lastShouldRecordDecision = undefined; // Reset targeting decision for new session
 
     const isSessionChange = previousSessionId !== sessionId;
     if (isSessionChange && this.config?.semanticCapture?.enabled && this.semanticAdapter) {
@@ -611,7 +648,10 @@ export class SessionReplay implements AmplitudeSessionReplay {
     // Record the previous session's final verdict while it is still current, so late
     // batches for it are dropped (or sent) on its own merit rather than the new session's.
     if (isSessionChange && previousSessionId !== undefined) {
-      this.pastSessionGateVerdicts.set(String(previousSessionId), !this.isBelowMinSessionDuration());
+      this.pastSessionGateVerdicts.set(
+        String(previousSessionId),
+        !previousWasPreRecording && !this.isBelowMinSessionDuration(),
+      );
       if (this.pastSessionGateVerdicts.size > MAX_PAST_SESSION_GATE_VERDICTS) {
         this.pastSessionGateVerdicts.delete(this.pastSessionGateVerdicts.keys().next().value as string);
       }
@@ -888,6 +928,7 @@ export class SessionReplay implements AmplitudeSessionReplay {
     // Re-evaluate only until we get the first match in this session.
     // Once matched, keep recording for the rest of the session.
     const targetingConfig = this.config.targetingConfig;
+    const wasPreRecording = this.isPreRecording();
     const shouldReEvaluate = targetingConfig && !this.sessionTargetingMatch;
     if (shouldReEvaluate) {
       // Capture URL-change evaluation id so out-of-order async completions can be discarded.
@@ -945,9 +986,12 @@ export class SessionReplay implements AmplitudeSessionReplay {
       );
     }
 
+    // On the pre-record -> matched transition, restart rrweb so it attaches interaction hooks.
+    // The new Meta/FullSnapshot is the first 'send' event and releases the pre-record buffer.
+    const matchedWhilePreRecording = wasPreRecording && this.sessionTargetingMatch;
     if (isInit) {
       void this.initialize(true);
-    } else if (forceRestart || !this.recordCancelCallback) {
+    } else if (forceRestart || matchedWhilePreRecording || !this.recordCancelCallback) {
       this.loggerProvider.log('Recording events for session due to forceRestart or no ongoing recording.');
       await this.recordEvents();
     }
@@ -1217,8 +1261,9 @@ export class SessionReplay implements AmplitudeSessionReplay {
   private async _recordEvents(shouldLogMetadata = true) {
     const config = this.config;
     const shouldRecord = this.getShouldRecord();
+    const preRecordOnly = !shouldRecord && this.canPreRecord();
     const sessionId = this.identifiers?.sessionId;
-    if (!shouldRecord || !sessionId || !config) {
+    if ((!shouldRecord && !preRecordOnly) || !sessionId || !config) {
       // Stop any recorder left running from a previous session. Its emit
       // callback holds the previous session id, so it would otherwise keep
       // uploading events under that id.
@@ -1229,6 +1274,11 @@ export class SessionReplay implements AmplitudeSessionReplay {
       this.loggerProvider.log(`Session ${sessionId} has expired, waiting for a new session before recording.`);
       return;
     }
+    if (preRecordOnly) {
+      this.loggerProvider.log(`Pre-recording session ${sessionId} until it matches targeting conditions.`);
+    }
+    // With pre-recording, the replay starts at the start of the session rather than at the
+    // match, so the min-duration clock starts here too.
     this.markRecordingStarted(sessionId, config.apiKey);
     this.stopRecordingEvents();
     const generation = this.recordingGeneration;
@@ -1254,21 +1304,24 @@ export class SessionReplay implements AmplitudeSessionReplay {
     }, networkLoggingConfig);
     const { interactionConfig, loggingConfig } = config;
 
-    const hooks = interactionConfig?.enabled
-      ? {
-          mouseInteraction:
-            this.eventsManager &&
-            this.clickHandler?.createHook({
-              eventsManager: this.eventsManager,
-              sessionId,
-              deviceIdFn: this.getDeviceId.bind(this),
-              mirror: recordFunction.mirror,
-              ugcFilterRules: interactionConfig.ugcFilterRules ?? [],
-              performanceOptions: config.performanceConfig?.interaction,
-            }),
-          scroll: this.scrollHook,
-        }
-      : {};
+    // Interaction events use their own events manager with no send gate, so they would upload
+    // for every unmatched session. Keep them off until the session matches.
+    const hooks =
+      interactionConfig?.enabled && !preRecordOnly
+        ? {
+            mouseInteraction:
+              this.eventsManager &&
+              this.clickHandler?.createHook({
+                eventsManager: this.eventsManager,
+                sessionId,
+                deviceIdFn: this.getDeviceId.bind(this),
+                mirror: recordFunction.mirror,
+                ugcFilterRules: interactionConfig.ugcFilterRules ?? [],
+                performanceOptions: config.performanceConfig?.interaction,
+              }),
+            scroll: this.scrollHook,
+          }
+        : {};
 
     const ugcFilterRules =
       interactionConfig?.enabled && interactionConfig.ugcFilterRules ? interactionConfig.ugcFilterRules : [];
