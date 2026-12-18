@@ -2,7 +2,12 @@
 
 import { NativeEventEmitter, type EmitterSubscription } from 'react-native';
 import { NativeSessionReplay, type NativeSessionReplayConfig } from './native-module';
-import { getDefaultConfig, SessionReplayConfig, SessionReplayConfigInternal } from './session-replay-config';
+import {
+  getDefaultConfig,
+  RecordLogLevel,
+  SessionReplayConfig,
+  SessionReplayConfigInternal,
+} from './session-replay-config';
 import { createSessionReplayLogger } from './logger';
 import { VERSION } from './version';
 
@@ -29,6 +34,7 @@ function normalizeConfig(config: SessionReplayConfig): SessionReplayConfigIntern
 }
 
 let isInitialized = false;
+let hasReportedRecordLogFailure = false;
 let logger = createSessionReplayLogger();
 
 // Only canonical integers (no sign prefix, leading zeros, whitespace or hex)
@@ -110,6 +116,7 @@ export async function init(config: SessionReplayConfig): Promise<void> {
     await NativeSessionReplay.setup(nativeConfig(resolvedConfig));
     logger.log('SessionReplay initialized');
     isInitialized = true;
+    hasReportedRecordLogFailure = false;
   } catch (error) {
     logger.error('Error initializing SessionReplay', error);
   }
@@ -345,4 +352,37 @@ export function addUiChangeListener(listener: (timestamp: number) => void): () =
 /** Resolves whether a native replay instance is recording and providing UI change signals. */
 export async function isRecording(): Promise<boolean> {
   return NativeSessionReplay.isRecording();
+}
+
+/**
+ * Record a log entry so it appears in the replay's console panel.
+ *
+ * Fire-and-forget and safe to call from logging hot paths: it never throws and
+ * never writes to `console`. Logs are dropped when the SDK is not initialized
+ * or native replay is not recording. Log text is **not** masked, regardless of
+ * `privacyConfig`; do not pass sensitive data.
+ *
+ * @param level - Console level, such as `'error'`, `'warn'` or `'log'`
+ * @param message - Log text; include any stack trace here
+ * @param timestamp - Unix time in milliseconds; defaults to `Date.now()` at call time
+ *
+ * @example
+ * ```typescript
+ * recordLog('error', `Checkout failed: ${error.message}\n${error.stack}`);
+ * ```
+ */
+export function recordLog(level: RecordLogLevel, message: string, timestamp?: number): void {
+  if (!isInitialized) {
+    return;
+  }
+  const time = typeof timestamp === 'number' && Number.isFinite(timestamp) ? timestamp : Date.now();
+  try {
+    NativeSessionReplay.recordLog(String(level), String(message), time);
+  } catch (error) {
+    // Report once: the logger writes to console, which a console-capturing
+    // caller may route back into recordLog.
+    if (hasReportedRecordLogFailure) return;
+    hasReportedRecordLogFailure = true;
+    logger.error('recordLog failed; further failures are not reported. Rebuild the app if native is outdated.', error);
+  }
 }

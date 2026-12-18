@@ -57,6 +57,47 @@ import { isRecording } from '@amplitude/session-replay-react-native';
 const recording = await isRecording();
 ```
 
+## Recording logs
+
+`recordLog(level, message, timestamp?)` adds an entry to the replay's console panel.
+The SDK does not capture `console.*` calls automatically; forward the logs you want.
+
+```js
+import { recordLog } from '@amplitude/session-replay-react-native';
+
+recordLog('error', `Checkout failed: ${error.message}\n${error.stack}`);
+recordLog('info', 'Cart restored', Date.now());
+```
+
+- `level` is `'error'`, `'warn'`, `'log'`, or any other console level string such as `'info'`.
+- `timestamp` is Unix time in milliseconds and defaults to `Date.now()` at the call.
+- There is no separate stack trace field; put the stack in `message`.
+- Calls are fire-and-forget and never throw. Logs are dropped before `init()` resolves
+  and while native Replay is not recording.
+
+> **Log text is not masked.** `privacyConfig` does not apply to logs. Do not pass
+> passwords, tokens, or other personal data.
+
+Limit the number of logs per session and the length of each message with `recordLogOptions`.
+Omitted fields use the native defaults (1000 logs, 2000 characters):
+
+```js
+await init({ apiKey: 'YOUR_API_KEY', recordLogOptions: { logCountThreshold: 500, maxMessageLength: 1000 } });
+```
+
+To forward logs from [react-native-logs](https://github.com/onubo/react-native-logs), add a transport:
+
+```js
+import { logger, consoleTransport } from 'react-native-logs';
+import { recordLog } from '@amplitude/session-replay-react-native';
+
+const sessionReplayTransport = ({ msg, level }) => recordLog(level.text, msg);
+
+export const log = logger.createLogger({
+  transport: [consoleTransport, sessionReplayTransport],
+});
+```
+
 ## Masking views
 
 To mask certain views, add the `AmpMaskView` tag with the mask property `amp-mask` around the section to be masked
