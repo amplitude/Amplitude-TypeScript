@@ -3,6 +3,9 @@ package com.amplitude.pluginsessionreplayreactnative
 import com.amplitude.android.sessionreplay.SessionReplay
 import com.amplitude.android.sessionreplay.config.MaskLevel
 import com.amplitude.android.sessionreplay.config.PrivacyConfig
+import com.amplitude.android.sessionreplay.config.RecordLogLevel
+import com.amplitude.android.sessionreplay.config.RecordLogOptions
+import com.facebook.react.bridge.ReadableMap
 import com.amplitude.common.Logger
 import com.amplitude.common.android.LogcatLogger
 import com.amplitude.core.ServerZone
@@ -45,7 +48,7 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
   }
 
   @ReactMethod
-  fun setup(apiKey: String, deviceId: String?, sessionId: Double, serverZone: String?, sampleRate: Double, enableRemoteConfig: Boolean, logLevel: Int, autoStart: Boolean, maskLevel: String) = synchronized(lifecycleLock) {
+  fun setup(apiKey: String, deviceId: String?, sessionId: Double, serverZone: String?, sampleRate: Double, enableRemoteConfig: Boolean, logLevel: Int, autoStart: Boolean, maskLevel: String, recordLogOptions: ReadableMap?) = synchronized(lifecycleLock) {
     LogcatLogger.logger.logMode = when (logLevel) {
         0 -> Logger.LogMode.OFF
         1 -> Logger.LogMode.ERROR
@@ -93,7 +96,8 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
       },
       autoStart = false,
       privacyConfig = PrivacyConfig(maskLevel = mappedMaskLevel),
-      uiChangeCallback = { emitUiChange(receiver) }
+      uiChangeCallback = { emitUiChange(receiver) },
+      recordLogOptions = recordLogOptions(recordLogOptions),
     )
     val previousSessionReplay = if (::sessionReplay.isInitialized) sessionReplay else null
     synchronized(this) {
@@ -190,6 +194,17 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
     sessionReplay.shutdown()
   }
 
+  @ReactMethod
+  fun recordLog(level: String, message: String, timestamp: Double) {
+    if (!::sessionReplay.isInitialized) return
+    try {
+      sessionReplay.recordLog(recordLogLevel(level), message, timestamp.toLong())
+    } catch (e: Exception) {
+      // A void method has no promise to reject; an escaping exception would crash the app.
+      LogcatLogger.logger.error("recordLog failed: ${e.message}")
+    }
+  }
+
   override fun invalidate() = synchronized(lifecycleLock) {
     synchronized(this) {
       invalidated = true
@@ -199,6 +214,24 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
     recordingRequested = false
     if (::sessionReplay.isInitialized) {
       sessionReplay.shutdown()
+    }
+  }
+
+  private companion object {
+    fun recordLogLevel(level: String): RecordLogLevel = when (level) {
+      "error" -> RecordLogLevel.Error
+      "warn" -> RecordLogLevel.Warn
+      "log" -> RecordLogLevel.Log
+      else -> RecordLogLevel(level)
+    }
+
+    // Only user-supplied limits override the SDK defaults.
+    fun recordLogOptions(options: ReadableMap?): RecordLogOptions {
+      fun intOrNull(key: String) = if (options?.hasKey(key) == true && !options.isNull(key)) options.getDouble(key).toInt() else null
+      return RecordLogOptions {
+        intOrNull("logCountThreshold")?.let { logCountThreshold = it }
+        intOrNull("maxMessageLength")?.let { maxMessageLength = it }
+      }
     }
   }
 }
