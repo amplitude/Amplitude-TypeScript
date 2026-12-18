@@ -32,16 +32,13 @@ import { SessionReplayOptions } from '../src/typings/session-replay';
 // Mock cross-origin-iframes so spies work reliably regardless of test ordering
 jest.mock('../src/cross-origin-iframes', () => ({
   isInIframe: jest.fn().mockReturnValue(false),
-  CrossOriginIframeCoordinator: jest.fn().mockImplementation(() => ({
-    start: jest.fn(),
-    stop: jest.fn(),
-  })),
+  listenForChildSignals: jest.fn().mockReturnValue(jest.fn()),
   listenForParentSignals: jest.fn().mockReturnValue(jest.fn()),
 }));
 
 import {
   isInIframe as mockIsInIframe,
-  CrossOriginIframeCoordinator as MockCrossOriginIframeCoordinator,
+  listenForChildSignals as mockListenForChildSignals,
   listenForParentSignals as mockListenForParentSignals,
 } from '../src/cross-origin-iframes';
 
@@ -656,6 +653,20 @@ describe('SessionReplay', () => {
       sessionReplay.pageLeaveFns = [mockFn];
       invokeEventMap.get('beforeunload')({});
       expect(mockFn).toHaveBeenCalled();
+    });
+
+    test('pagehide runs leave callbacks without iframe teardown when config is absent', () => {
+      const onLeave = jest.fn();
+      const stop = jest.spyOn(sessionReplay, 'stopRecordingEvents');
+      const event = new Event('pagehide');
+      sessionReplay.pageLeaveFns = [onLeave];
+      expect(sessionReplay.config).toBeUndefined();
+
+      sessionReplay['pageLeaveListener'](event);
+
+      expect(onLeave).toHaveBeenCalledWith(event);
+      expect(mockIsInIframe).not.toHaveBeenCalled();
+      expect(stop).not.toHaveBeenCalled();
     });
 
     test('should not throw when pageLeaveListener fires with no eventCompressor', async () => {
@@ -3314,7 +3325,7 @@ describe('SessionReplay', () => {
         navigator: { sendBeacon: mockSendBeacon },
       } as unknown as typeof globalThis);
 
-      triggerBeacon(sessionReplay);
+      (sessionReplay as any).pageLeaveListener(new Event('pagehide'));
 
       expect(mockSendBeacon).not.toHaveBeenCalled();
     });
@@ -6745,22 +6756,9 @@ describe('SessionReplay', () => {
       crossOriginIframes: { enabled: true },
     };
 
-    // Helper to get the mock coordinator instance created during the last recordEvents() call.
-    // Uses mock.results (not mock.instances) because mockImplementation() return values
-    // are tracked in results, not in instances (instances tracks the `this` context).
-    function getLastCoordinatorInstance() {
-      const ctor = MockCrossOriginIframeCoordinator as jest.Mock;
-      const last = ctor.mock.results[ctor.mock.results.length - 1];
-      return last?.value as { start: jest.Mock; stop: jest.Mock };
-    }
-
     beforeEach(() => {
       (mockIsInIframe as jest.Mock).mockReturnValue(false);
-      // jest.resetAllMocks() in the outer afterEach clears mockImplementation, so re-set it here.
-      (MockCrossOriginIframeCoordinator as jest.Mock).mockImplementation(() => ({
-        start: jest.fn(),
-        stop: jest.fn(),
-      }));
+      (mockListenForChildSignals as jest.Mock).mockImplementation(() => jest.fn());
       (mockListenForParentSignals as jest.Mock).mockReturnValue(jest.fn());
     });
 
@@ -6782,17 +6780,21 @@ describe('SessionReplay', () => {
         expect(callArg?.recordCrossOriginIframes).toBeFalsy();
       });
 
-      test('stopRecordingEvents stops the coordinator', async () => {
+      test('restarting and stopping both remove the previous child listeners', async () => {
         await sessionReplay.init(apiKey, crossOriginOptions).promise;
+        await jest.runAllTimersAsync();
+        const results = (mockListenForChildSignals as jest.Mock).mock.results;
+        const first = results[results.length - 1].value as jest.Mock;
         await sessionReplay.recordEvents();
         await jest.runAllTimersAsync();
-
-        const instance = getLastCoordinatorInstance();
+        expect(first).toHaveBeenCalledTimes(1);
+        const latest = results[results.length - 1].value as jest.Mock;
+        expect(latest).not.toHaveBeenCalled();
         sessionReplay.stopRecordingEvents();
-        expect(instance.stop).toHaveBeenCalled();
+        expect(latest).toHaveBeenCalledTimes(1);
       });
 
-      test('coordinateChildren: false skips coordinator but still passes flag to rrweb', async () => {
+      test('coordinateChildren: false keeps the origin responder but disables coordination', async () => {
         await sessionReplay.init(apiKey, {
           ...mockOptions,
           crossOriginIframes: { enabled: true, coordinateChildren: false },
@@ -6801,13 +6803,309 @@ describe('SessionReplay', () => {
         await jest.runAllTimersAsync();
 
         expect(mockRecordFunction).toHaveBeenCalledWith(expect.objectContaining({ recordCrossOriginIframes: true }));
-        expect(MockCrossOriginIframeCoordinator).not.toHaveBeenCalled();
+        expect(mockListenForChildSignals).toHaveBeenLastCalledWith(false, undefined);
+      });
+
+      test('forwards an explicit child policy and preserves an empty list', async () => {
+        Object.assign(mockRecordFunction, { supportsIframeOrigins: true });
+        for (const allowedChildOrigins of [['https://frame.example'], []]) {
+          await sessionReplay.init(apiKey, {
+            ...mockOptions,
+            crossOriginIframes: { enabled: true, allowedChildOrigins },
+          }).promise;
+          await jest.runAllTimersAsync();
+          expect(mockRecordFunction).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+              recordCrossOriginIframes: true,
+              allowedChildOrigins,
+            }),
+          );
+          expect(mockListenForChildSignals).toHaveBeenLastCalledWith(true, allowedChildOrigins);
+        }
+      });
+
+      test('keeps top-level recording but disables configured relays on an older recorder', async () => {
+        await sessionReplay.init(apiKey, {
+          ...mockOptions,
+          crossOriginIframes: { enabled: true, allowedChildOrigins: [] },
+        }).promise;
+        await sessionReplay.recordEvents();
+        await jest.runAllTimersAsync();
+        expect(mockRecordFunction).toHaveBeenCalledWith(expect.objectContaining({ recordCrossOriginIframes: false }));
+        expect(mockListenForChildSignals).not.toHaveBeenCalled();
+        expect(
+          mockLoggerProvider.warn.mock.calls.filter(([message]) => String(message).includes('upgrade the recorder')),
+        ).toHaveLength(1);
+      });
+
+      test('warns once about unrestricted child origins across recording restarts', async () => {
+        await sessionReplay.init(apiKey, crossOriginOptions).promise;
+        await sessionReplay.recordEvents();
+        await jest.runAllTimersAsync();
+        expect(
+          mockLoggerProvider.warn.mock.calls.filter(([message]) => String(message).includes('allowedChildOrigins')),
+        ).toHaveLength(1);
       });
     });
 
     describe('child mode', () => {
       beforeEach(() => {
         (mockIsInIframe as jest.Mock).mockReturnValue(true);
+      });
+
+      const parentOrigin = 'https://parent.example:8443';
+      const allowedParentOrigins = ['https://other.example', parentOrigin];
+      const allowedChildOrigins = ['https://nested.example'];
+      const configured = {
+        ...mockOptions,
+        crossOriginIframes: { enabled: true, allowedParentOrigins, allowedChildOrigins },
+      };
+
+      test.each([true, false])(
+        'does not record with an unsupported recorder (coordination: %s)',
+        async (coordinateChildren) => {
+          await sessionReplay.init(apiKey, {
+            ...mockOptions,
+            crossOriginIframes: { enabled: true, coordinateChildren, allowedParentOrigins },
+          }).promise;
+          await jest.runAllTimersAsync();
+          await sessionReplay.start().promise;
+          expect(mockRecordFunction).not.toHaveBeenCalled();
+          expect(mockListenForParentSignals).not.toHaveBeenCalled();
+          expect(mockLoggerProvider.warn).toHaveBeenCalledWith(expect.stringContaining('upgrade the recorder'));
+        },
+      );
+
+      test('warns once about unrestricted parent origins', async () => {
+        await sessionReplay.init(apiKey, crossOriginOptions).promise;
+        await sessionReplay.recordEvents();
+        await jest.runAllTimersAsync();
+        expect(
+          mockLoggerProvider.warn.mock.calls.filter(([message]) => String(message).includes('allowedParentOrigins')),
+        ).toHaveLength(1);
+      });
+
+      describe('configured origins', () => {
+        const { listenForParentSignals } =
+          jest.requireActual<typeof import('../src/cross-origin-iframes')>('../src/cross-origin-iframes');
+        const parent = { postMessage: jest.fn() } as unknown as Window;
+        const signal = (action: string, origin = parentOrigin, requestId?: string) =>
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              source: parent,
+              origin,
+              data: { type: 'amplitude-sr-iframe', action, requestId },
+            }),
+          );
+
+        beforeEach(() => {
+          Object.assign(mockRecordFunction, { supportsIframeOrigins: true });
+          globalSpy.mockReturnValue({
+            ...mockGlobalScope,
+            parent,
+            self: window,
+            addEventListener: window.addEventListener.bind(window),
+            removeEventListener: window.removeEventListener.bind(window),
+          });
+          (mockListenForParentSignals as jest.Mock).mockImplementation(listenForParentSignals);
+        });
+
+        afterEach(() => sessionReplay.shutdown());
+
+        test.each(['manual', 'restore'])('does not request another start during local %s startup', async (mode) => {
+          await sessionReplay.init(apiKey, crossOriginOptions).promise;
+          await jest.runAllTimersAsync();
+          signal('start');
+          if (mode === 'manual') {
+            sessionReplay.stop();
+          } else {
+            window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+          }
+          mockRecordFunction.mockClear();
+          const cancel = jest.fn();
+          mockRecordFunction.mockReturnValueOnce(cancel);
+          (parent.postMessage as jest.Mock).mockClear();
+          if (mode === 'manual') {
+            await sessionReplay.start().promise;
+          } else {
+            window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+          }
+          await jest.runAllTimersAsync();
+          expect(parent.postMessage).not.toHaveBeenCalled();
+          expect(mockRecordFunction).toHaveBeenCalledTimes(1);
+          expect(cancel).not.toHaveBeenCalled();
+          signal('stop');
+          expect(cancel).toHaveBeenCalledTimes(1);
+          signal('start');
+          expect(mockRecordFunction).toHaveBeenCalledTimes(2);
+        });
+
+        test('restores a cached child only after a fresh parent handshake', async () => {
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          signal('start');
+          const cancel = mockRecordFunction.mock.results[0].value as jest.Mock;
+          window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+          expect(cancel).toHaveBeenCalledTimes(1);
+          mockRecordFunction.mockClear();
+          (parent.postMessage as jest.Mock).mockClear();
+          signal('start');
+          window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+          await jest.runAllTimersAsync();
+          expect(parent.postMessage).toHaveBeenCalledTimes(1);
+          const { requestId } = (parent.postMessage as jest.Mock).mock.calls[0][0] as { requestId: string };
+          expect(requestId).toBeTruthy();
+          signal('confirm', 'https://other.invalid', requestId);
+          expect(mockRecordFunction).not.toHaveBeenCalled();
+          signal('confirm', allowedParentOrigins[0], requestId);
+          expect(mockRecordFunction).toHaveBeenCalledTimes(1);
+          expect(mockRecordFunction).toHaveBeenCalledWith(
+            expect.objectContaining({ parentTargetOrigin: allowedParentOrigins[0] }),
+          );
+        });
+
+        test('stopping while cached cancels the pending restore', async () => {
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+          sessionReplay.stop();
+          const record = jest.spyOn(sessionReplay, 'recordEvents');
+          window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+          expect(record).not.toHaveBeenCalled();
+        });
+
+        test('authorizes one direct parent, forwards nested policy and clears it across page leave and reinit', async () => {
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          signal('start', 'https://parent.example');
+          expect(mockRecordFunction).not.toHaveBeenCalled();
+          signal('start');
+          expect(mockRecordFunction).toHaveBeenCalledWith(
+            expect.objectContaining({
+              recordCrossOriginIframes: true,
+              parentTargetOrigin: parentOrigin,
+              allowedChildOrigins,
+            }),
+          );
+          expect(mockListenForChildSignals).toHaveBeenLastCalledWith(true, allowedChildOrigins);
+          const cancel = mockRecordFunction.mock.results[0].value as jest.Mock;
+          signal('stop', 'https://parent.example');
+          expect(cancel).not.toHaveBeenCalled();
+          signal('stop');
+          expect(cancel).toHaveBeenCalledTimes(1);
+          signal('start', allowedParentOrigins[0]);
+          expect(mockRecordFunction).toHaveBeenLastCalledWith(
+            expect.objectContaining({ parentTargetOrigin: allowedParentOrigins[0] }),
+          );
+          (sessionReplay as any).pageLeaveListener(new Event('pagehide'));
+          mockRecordFunction.mockClear();
+          signal('start');
+          expect(mockRecordFunction).not.toHaveBeenCalled();
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          (mockListenForParentSignals as jest.Mock).mockClear();
+          const next = sessionReplay.init(apiKey, {
+            ...mockOptions,
+            crossOriginIframes: { enabled: true, allowedParentOrigins: [] },
+          });
+          sessionReplay.focusListener();
+          signal('start');
+          await next.promise;
+          await jest.runAllTimersAsync();
+          signal('start');
+          expect(mockListenForParentSignals).toHaveBeenCalledTimes(1);
+          expect(mockRecordFunction).not.toHaveBeenCalled();
+        });
+
+        test.each([true, false])(
+          'waits for the approved parent on self-start (coordination: %s)',
+          async (coordinateChildren) => {
+            await sessionReplay.init(apiKey, {
+              ...mockOptions,
+              crossOriginIframes: { ...configured.crossOriginIframes, coordinateChildren },
+            }).promise;
+            await jest.runAllTimersAsync();
+            if (coordinateChildren) {
+              sessionReplay.stop();
+              await sessionReplay.start().promise;
+            }
+            const { requestId } = (parent.postMessage as jest.Mock).mock.calls.slice(-1)[0][0] as { requestId: string };
+            expect(requestId).toBeTruthy();
+            signal('confirm', 'http://parent.example:8443', requestId);
+            expect(mockRecordFunction).not.toHaveBeenCalled();
+            signal('confirm', parentOrigin, requestId);
+            expect(mockRecordFunction).toHaveBeenCalledTimes(1);
+            expect(mockRecordFunction).toHaveBeenCalledWith(
+              expect.objectContaining({
+                recordCrossOriginIframes: true,
+                parentTargetOrigin: parentOrigin,
+                allowedChildOrigins,
+              }),
+            );
+            expect(mockListenForChildSignals).toHaveBeenLastCalledWith(coordinateChildren, allowedChildOrigins);
+          },
+        );
+
+        test('rechecks consent, sampling and capture gates on delayed authorization', async () => {
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          sessionReplay.config!.optOut = true;
+          signal('start');
+          sessionReplay.config!.optOut = false;
+          sessionReplay.config!.captureEnabled = false;
+          signal('start');
+          sessionReplay.config!.captureEnabled = true;
+          sessionReplay.config!.sampleRate = 0;
+          signal('start');
+          sessionReplay.identifiers = undefined;
+          signal('start');
+          expect(mockRecordFunction).not.toHaveBeenCalled();
+        });
+
+        test('preserves a manual handshake requested during an in-flight setup', async () => {
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          (parent.postMessage as jest.Mock).mockClear();
+          const inFlight = sessionReplay.recordEvents();
+          await sessionReplay.start().promise;
+          await inFlight;
+          expect(parent.postMessage).toHaveBeenCalledTimes(1);
+          const { requestId } = (parent.postMessage as jest.Mock).mock.calls[0][0] as { requestId: string };
+          expect(requestId).toBeTruthy();
+          expect(mockRecordFunction).not.toHaveBeenCalled();
+          signal('confirm', parentOrigin, requestId);
+          expect(mockRecordFunction).toHaveBeenCalledTimes(1);
+        });
+
+        test('only observes network events while the approved child recording is active', async () => {
+          const observers = { start: jest.fn(), stop: jest.fn() };
+          (sessionReplay as any).networkObservers = observers;
+          await sessionReplay.init(apiKey, configured).promise;
+          await jest.runAllTimersAsync();
+          expect(observers.start).not.toHaveBeenCalled();
+          signal('start');
+          expect(observers.start).toHaveBeenCalledTimes(1);
+          observers.stop.mockClear();
+          signal('stop');
+          expect(observers.stop).toHaveBeenCalledTimes(1);
+        });
+
+        test('handles a deferred uncoordinated start failure', async () => {
+          await sessionReplay.init(apiKey, {
+            ...mockOptions,
+            crossOriginIframes: { ...configured.crossOriginIframes, coordinateChildren: false },
+          }).promise;
+          await jest.runAllTimersAsync();
+          const { requestId } = (parent.postMessage as jest.Mock).mock.calls[0][0] as { requestId: string };
+          mockRecordFunction.mockImplementationOnce(() => {
+            throw new Error('unavailable');
+          });
+          signal('confirm', parentOrigin, requestId);
+          expect(mockLoggerProvider.warn).toHaveBeenCalledWith(
+            'Failed to initialize session replay:',
+            expect.any(Error),
+          );
+        });
       });
 
       test('does not call rrweb record immediately when in child mode with coordinateChildren: true', async () => {
@@ -7168,7 +7466,7 @@ describe('SessionReplay', () => {
         expect(() => callArgs.errorHandler(externalError)).toThrow(externalError);
       });
 
-      test('_recordEventsInChildMode catch block logs warning when recordFunction throws', async () => {
+      test('logs a warning when the coordinated child recorder throws', async () => {
         await sessionReplay.init(apiKey, crossOriginOptions).promise;
         await sessionReplay.recordEvents();
         await jest.runAllTimersAsync();

@@ -120,6 +120,8 @@ sessionReplay.shutdown()
 |`useWebWorker`|`boolean`|No|`false`|If true, the SDK will compress replay events using a web worker. This offloads compression to a separate thread, improving performance on the main thread.|
 |`crossOriginIframes.enabled`|`boolean`|No|`false`|Enables cross-origin iframe recording. Must be set to `true` on both the parent page and each child iframe page. See [Cross-Origin Iframe Recording](#cross-origin-iframe-recording).|
 |`crossOriginIframes.coordinateChildren`|`boolean`|No|`true`|When `true`, the parent SDK automatically sends start/stop signals to child iframes via `postMessage`. Set to `false` to manage child recording lifecycle yourself.|
+|`crossOriginIframes.allowedParentOrigins`|`readonly string[]`|No|`undefined`|Direct parent origins this frame may send recordings to. Omit to allow any parent; `[]` allows none.|
+|`crossOriginIframes.allowedChildOrigins`|`readonly string[]`|No|`undefined`|Direct child origins this page accepts relayed events from. Omit to allow any child; `[]` allows none.|
 |`handleSendEvents`|`function`|No|`undefined`|Custom transport for replay event uploads. Lets you fully own the outbound HTTP call (e.g. to attach a JWT `Authorization` header and route through an authenticated proxy) while the SDK keeps batching, retry and serialization. See [Custom Transport](#custom-transport-authenticated-proxies--jwt).|
 |`handleFetchConfig`|`function`|No|`undefined`|Custom transport for the remote-config fetch. Same contract as `handleSendEvents`, for the config GET. See [Custom Transport](#custom-transport-authenticated-proxies--jwt).|
 
@@ -330,66 +332,39 @@ The SDK can capture events inside cross-origin `<iframe>` elements and merge the
 
 ### How it works
 
-Both the parent page and each iframe page must load the SDK with `crossOriginIframes.enabled: true`. The parent SDK coordinates recording across all child iframes using `postMessage` signals and rrweb's built-in cross-origin relay.
+Enable recording on both pages. The parent sends start and stop signals via `postMessage`. The child records its own content and sends events to its direct parent, where the recorder merges them into the same replay.
 
-```
-Parent page (yoursite.com)
-┌─────────────────────────────────────────────────────────────────┐
-│  sessionReplay.init(API_KEY, { crossOriginIframes: { enabled: true } })
-│                                                                   │
-│  CrossOriginIframeCoordinator                                     │
-│  ┌────────────────────────┐                                       │
-│  │ MutationObserver       │  postMessage("start") ──────────────► │
-│  │ watches for <iframe>   │                                       │
-│  │ additions/removals     │  postMessage("stop")  ──────────────► │
-│  └────────────────────────┘                                       │
-│                                                                   │
-│  rrweb (recordCrossOriginIframes: true)                           │
-│  ◄─────────────── child rrweb events relayed via postMessage ──── │
-│  Merges child events into parent snapshot stream                  │
-└─────────────────────────────────────────────────────────────────┘
-         │ postMessage("start" / "stop")
-         ▼
-Child iframe page (payments.example.com)
-┌─────────────────────────────────────────────────────────────────┐
-│  sessionReplay.init(API_KEY, { crossOriginIframes: { enabled: true } })
-│                                                                   │
-│  isInIframe() === true → child mode                               │
-│  listenForParentSignals()                                         │
-│  ┌──────────────────────────────────┐                            │
-│  │ Waits for "start" signal         │                            │
-│  │   → initialises rrweb recording  │                            │
-│  │ On "stop" signal                 │                            │
-│  │   → stops rrweb, flushes events  │                            │
-│  └──────────────────────────────────┘                            │
-│                                                                   │
-│  rrweb events ──► postMessage relay ──► parent rrweb             │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-Child events are serialized by the child page's own rrweb instance and relayed to the parent via `postMessage`. The parent rrweb stream stores them inline, so the replay viewer can reconstruct both frames from a single session.
+Set both sides of each connection: the parent names the child origins it accepts, and each child names the parents it can send to. A nested frame can set both lists. Use exact serialized HTTP(S) origins, including any non-default port, with no paths, trailing slashes or wildcards. Opaque origins (`null`) cannot be listed.
 
 ### Setup
 
-**Parent page:**
+**Parent page** (`https://app.example.com`):
 ```typescript
 sessionReplay.init(API_KEY, {
   deviceId: DEVICE_ID,
   sessionId: SESSION_ID,
-  crossOriginIframes: { enabled: true },
+  crossOriginIframes: {
+    enabled: true,
+    allowedChildOrigins: ['https://checkout.example.com'],
+    allowedParentOrigins: [], // This page should not relay to a parent.
+  },
 });
 ```
 
-**Child iframe page** (must also load the SDK):
+**Child iframe page** (`https://checkout.example.com`):
 ```typescript
 sessionReplay.init(API_KEY, {
   deviceId: DEVICE_ID,
   sessionId: SESSION_ID,
-  crossOriginIframes: { enabled: true },
+  crossOriginIframes: {
+    enabled: true,
+    allowedParentOrigins: ['https://app.example.com'],
+    allowedChildOrigins: [], // Do not accept relays from nested frames.
+  },
 });
 ```
 
-The child SDK detects it is running inside an iframe and automatically enters child mode — it will wait for a start signal from the parent rather than begin recording immediately.
+With `allowedParentOrigins`, the child waits for a signal from its direct parent and checks the browser-reported origin. Only that origin receives the recording, even if the list has multiple entries. A manual `start()` or a child with `coordinateChildren: false` uses a handshake containing no page or replay data. If the parent SDK doesn't respond from a listed origin, the child does not start. Origin checks do not override sampling, opt-out or capture settings.
 
 ### Options
 
@@ -397,6 +372,14 @@ The child SDK detects it is running inside an iframe and automatically enters ch
 |-|-|-|-|-|
 | `crossOriginIframes.enabled` | `boolean` | Yes | — | Enables cross-origin iframe recording on both parent and child pages. |
 | `crossOriginIframes.coordinateChildren` | `boolean` | No | `true` | When `true`, the parent SDK sends start/stop signals to child iframes and keeps their recording lifecycle in sync. Set to `false` to manage child recording yourself. |
+| `crossOriginIframes.allowedParentOrigins` | `readonly string[]` | No | `undefined` | Direct parents that may receive recordings from this frame. `[]` allows none. |
+| `crossOriginIframes.allowedChildOrigins` | `readonly string[]` | No | `undefined` | Direct children whose relayed events are accepted. `[]` allows none. |
+
+### Upgrading
+
+Upgrade the SDK or plugin on every participating page before setting these options. Use a release with a recorder that supports iframe origins. If this SDK loads an older recorder with either list configured, it warns and disables cross-origin recording; top-level recording continues. Older SDKs may ignore the options entirely.
+
+For compatibility, omitting a list leaves that direction unrestricted and the SDK logs a warning when applicable. An omitted parent list also preserves immediate manual and uncoordinated starts. Set `coordinateChildren: false` on both pages for independent lifecycles; the parent still answers origin checks while recording.
 
 ### Privacy
 
@@ -404,8 +387,8 @@ The child page's rrweb instance performs its own DOM serialisation. The parent's
 
 ### Limitations
 
-- **Third-party iframes** (e.g. Stripe, Google Maps) cannot be captured. Both the parent and child pages must load the SDK with `crossOriginIframes.enabled: true`.
-- `coordinateChildren: false` opts out of the coordinator; in this mode the child SDK will not start recording until you manage its lifecycle directly.
+- Cross-origin content requires participation from the frame. Third-party frames can participate too; coordination alone does not limit which frames can send events. These lists govern relayed events, not ordinary same-origin DOM recording.
+- Restrict which sites may embed each child with a `Content-Security-Policy` response header, for example `frame-ancestors https://app.example.com`. Include all intended ancestors when nesting frames.
 
 ## Network Request Capture
 
