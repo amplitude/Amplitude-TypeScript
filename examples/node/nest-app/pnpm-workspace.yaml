@@ -13,6 +13,7 @@ trustPolicyExclude:
 blockExoticSubdeps: true
 
 overrides:
+  cross-spawn@7: 7.1.2
   js-yaml@3: ^3.15.2
   js-yaml@4: ^4.3.2
   # NestJS pins multer; keep its upload middleware on a patched release.

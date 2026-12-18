@@ -14,6 +14,8 @@ trustPolicyExclude:
 blockExoticSubdeps: true
 
 overrides:
+  cross-spawn@6: 6.0.10
+  cross-spawn@7: 7.1.2
   # Vite bundles launch-editor; keep its Windows command-injection fixes.
   vite@7: ^7.3.7
   js-yaml@3: ^3.15.2
