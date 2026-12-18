@@ -1,7 +1,7 @@
 import {
   getGlobalScope,
   BrowserClient,
-  Event as AnalyticsEvent,
+  Event,
   Heartbeat,
   BrowserConfig,
   ILogger,
@@ -15,7 +15,7 @@ export const DEFAULT_INACTIVITY_TIMEOUT = 180_000;
 const BACKGROUND_SEND_INTERVAL = 1_000;
 
 interface PageState {
-  event: AnalyticsEvent;
+  event: Event;
   heartbeat: Heartbeat;
   pulseTimer?: ReturnType<typeof setInterval>;
   started: number;
@@ -61,9 +61,9 @@ export const createPageEngagement = (
 ) => {
   let currentPage: PageState | undefined;
   let inactivityTimer: ReturnType<typeof setTimeout> | undefined;
+  // Facebook can keep a visible article unfocused even while the reader scrolls.
+  const isFacebook = scope.navigator && /\b(?:FB_IAB\/FB4A|FBAN\/(?:FB4A|FBIOS))\b/.test(scope.navigator.userAgent);
   let foreground = isForeground();
-  const isFacebook = /\b(?:FB_IAB\/FB4A|FBAN\/(?:FB4A|FBIOS))\b/.test(scope.navigator?.userAgent ?? '');
-  let lastTouch: number | undefined;
   let enabled = true;
   let skippedPage = false;
   const removeListeners: (() => void)[] = [];
@@ -84,23 +84,14 @@ export const createPageEngagement = (
   );
 
   function isForeground() {
-    return scope.document.visibilityState === 'visible' && scope.document.hasFocus();
+    return scope.document.visibilityState === 'visible' && (isFacebook || scope.document.hasFocus());
   }
 
-  function start(event: AnalyticsEvent, renewal = false): AnalyticsEvent | undefined {
+  function start(event: Event): Event | undefined {
     finish('navigation');
     if (!enabled) return undefined;
     const now = Date.now();
     foreground = isForeground();
-    // A queued renewal can use the remaining time of its triggering touch, never a new window.
-    if (
-      !renewal ||
-      foreground ||
-      scope.document.visibilityState !== 'visible' ||
-      (lastTouch !== undefined && now >= lastTouch + Math.min(activityWindow, timeout))
-    ) {
-      lastTouch = undefined;
-    }
     const pageState: PageState = {
       event: {
         ...event,
@@ -130,7 +121,7 @@ export const createPageEngagement = (
       }),
       started: now,
       updated: now,
-      lastActivity: lastTouch ?? now,
+      lastActivity: now,
       engaged: 0,
       version: 0,
       nextSnapshotReason: 'heartbeat',
@@ -154,7 +145,7 @@ export const createPageEngagement = (
       return undefined;
     }
     currentPage = pageState;
-    scheduleInactivity(pageState.lastActivity + timeout - now);
+    scheduleInactivity();
     // The original pipeline sends initial. Start only the periodic pulse here;
     // Heartbeat.resetHeartbeat() would send a duplicate initial copy.
     pageState.pulseTimer = setInterval(() => void pageState.heartbeat.heartbeat(), pulse);
@@ -164,13 +155,13 @@ export const createPageEngagement = (
   function settle(pageState: PageState) {
     // Cap a late callback at the inactivity deadline; heartbeats never extend it.
     const now = Math.max(pageState.updated, Math.min(Date.now(), pageState.lastActivity + timeout));
-    if (foreground || lastTouch !== undefined) {
+    if (foreground) {
       pageState.engaged += Math.max(0, Math.min(now, pageState.lastActivity + activityWindow) - pageState.updated);
     }
     pageState.updated = now;
   }
 
-  function snapshot(pageState: PageState, reason: string): AnalyticsEvent {
+  function snapshot(pageState: PageState, reason: string): Event {
     settle(pageState);
     const version = ++pageState.version;
     return {
@@ -187,39 +178,27 @@ export const createPageEngagement = (
     };
   }
 
-  function scheduleInactivity(delay = timeout) {
+  function scheduleInactivity() {
     clearTimeout(inactivityTimer);
-    inactivityTimer = setTimeout(() => finish('inactivity'), delay);
+    inactivityTimer = setTimeout(() => finish('inactivity'), timeout);
   }
 
-  const activity = (touch = false) => {
-    if (!enabled || skippedPage || (scope.document as Document & { prerendering?: boolean }).prerendering) return;
+  const activity = () => {
+    if (
+      !enabled ||
+      skippedPage ||
+      !foreground ||
+      (scope.document as Document & { prerendering?: boolean }).prerendering
+    )
+      return;
     if (currentPage && Date.now() >= currentPage.lastActivity + timeout) finish('inactivity');
     if (!currentPage) {
-      if (!foreground && !touch) return;
-      lastTouch = touch ? Date.now() : undefined;
       newPageView();
       return;
     }
     settle(currentPage);
     currentPage.lastActivity = Date.now();
-    if (touch) lastTouch = currentPage.lastActivity;
     scheduleInactivity();
-  };
-
-  const onInput = (input: Event) => {
-    if (foreground) return activity();
-    // Facebook can deliver swipes to a visible window without ever giving the document focus.
-    // A scroll alone can be programmatic. Only a real touch can start the activity window.
-    if (!isFacebook || !input.isTrusted || scope.document.visibilityState !== 'visible') return;
-    const touch =
-      input.type === 'touchstart' || (input.type === 'pointerdown' && (input as PointerEvent).pointerType === 'touch');
-    if (
-      touch ||
-      (input.type === 'scroll' && lastTouch !== undefined && currentPage && Date.now() < lastTouch + activityWindow)
-    ) {
-      activity(touch);
-    }
   };
 
   const resume = () => {
@@ -232,7 +211,6 @@ export const createPageEngagement = (
   const pause = () => {
     if (currentPage) settle(currentPage);
     foreground = false;
-    lastTouch = undefined;
     if (currentPage) {
       sendBackground(currentPage);
     }
@@ -271,7 +249,6 @@ export const createPageEngagement = (
     void pageState.heartbeat.update(event);
     pageState.heartbeat.pause();
     currentPage = undefined;
-    lastTouch = undefined;
   }
 
   function finish(reason: string) {
@@ -294,7 +271,6 @@ export const createPageEngagement = (
   function setOptOut(optOut: boolean) {
     enabled = !optOut;
     if (optOut) {
-      lastTouch = undefined;
       skippedPage = false;
       clearTimeout(inactivityTimer);
       clearTimeout(currentPage?.backgroundTimer);
@@ -315,7 +291,7 @@ export const createPageEngagement = (
     removeListeners.push(() => target.removeEventListener(type, listener));
   };
   ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart', 'wheel'].forEach((type) => {
-    listen(scope.document, type, onInput);
+    listen(scope.document, type, activity);
   });
   listen(scope, 'focus', resume);
   listen(scope, 'blur', pause);

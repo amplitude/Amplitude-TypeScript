@@ -69,156 +69,42 @@ describe('independent engaged-time tracking', () => {
     jest.useRealTimers();
   });
 
-  describe('visible pages without focus', () => {
-    const android = 'Mozilla/5.0 (Linux; Android 16; wv) [FB_IAB/FB4A;FBAV/591.1.0.61.56;]';
-    const ios = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 [FBAN/FBIOS;FBAV/590.0]';
-    const open = async (userAgent: string, inactivityTimeoutMillis?: number) => {
-      jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
-      jest.spyOn(document, 'hasFocus').mockReturnValue(false);
-      const listeners = jest.spyOn(document, 'addEventListener');
-      await setup({ pageViewEventType: 'page_view', inactivityTimeoutMillis });
-      await deliverSource(page());
-      // jsdom marks every dispatchEvent as untrusted. Invoke the registered listener for native input.
-      return (type: string, pointerType?: string) => {
-        const listener = listeners.mock.calls.find(([name]) => name === type)![1] as EventListener;
-        listener({ type, pointerType, isTrusted: true } as PointerEvent);
-      };
+  test.each([
+    ['FB_IAB/FB4A', 10_000],
+    ['FBAN/FB4A', 10_000],
+    ['FBAN/FBIOS', 10_000],
+    ['FBAN/MessengerForiOS', 0],
+  ] as const)('only counts visible, unfocused scrolling in Facebook (%s)', async (marker, expected) => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`Mozilla/5.0 [${marker};FBAV/591.0]`);
+    jest.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await setup();
+    await deliverSource(page());
+    await jest.advanceTimersByTimeAsync(7_000);
+    document.dispatchEvent(new Event('scroll'));
+    await jest.advanceTimersByTimeAsync(8_000);
+    expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': expected });
+  });
+
+  test('resumes an unfocused Facebook page after returning and after three minutes of inactivity', async () => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 [FB_IAB/FB4A;FBAV/591.0]');
+    jest.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await setup();
+    await deliverSource(page());
+    const visibility = (value: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
     };
-    const expectEngaged = (ms: number) =>
-      expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': ms });
-
-    test.each([
-      [android, 'pointerdown'],
-      [ios, 'touchstart'],
-    ])('counts from the first trusted touch in %s', async (ua, type) => {
-      const input = await open(ua);
-      await jest.advanceTimersByTimeAsync(10_000);
-      input(type, 'touch');
-      await jest.advanceTimersByTimeAsync(3_000);
-      input('scroll');
-      await jest.advanceTimersByTimeAsync(2_000);
-      expectEngaged(5_000);
-      await jest.advanceTimersByTimeAsync(5_000);
-      window.dispatchEvent(new Event('pagehide'));
-      await jest.advanceTimersByTimeAsync(0);
-      expectEngaged(8_000);
-      expect(latest().event_properties).toMatchObject({ '[Amplitude] Engagement Snapshot Reason': 'pagehide' });
-    });
-
-    test('requires fresh input after hiding and returning from a child window', async () => {
-      const input = await open(android);
-      input('touchstart');
-      await jest.advanceTimersByTimeAsync(1_000);
-      const visibility = (value: DocumentVisibilityState) => {
-        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
-        document.dispatchEvent(new Event('visibilitychange'));
-      };
-      visibility('hidden');
-      input('touchstart');
-      await jest.advanceTimersByTimeAsync(8_000);
-      visibility('visible');
-      input('scroll');
-      await jest.advanceTimersByTimeAsync(3_000);
-      input('touchstart');
-      await jest.advanceTimersByTimeAsync(3_000);
-      expectEngaged(4_000);
-    });
-
-    test('ignores scroll alone, mouse, synthetic input and prerendered touches', async () => {
-      const input = await open(android);
-      input('scroll');
-      input('pointerdown', 'mouse');
-      document.dispatchEvent(new Event('touchstart'));
-      Object.defineProperty(document, 'prerendering', { configurable: true, value: true });
-      input('touchstart');
-      await jest.advanceTimersByTimeAsync(15_000);
-      expectEngaged(0);
-    });
-
-    test('keeps the normal focus requirement outside Facebook', async () => {
-      const input = await open('Mozilla/5.0 (Linux; Android 16; wv) Chrome/159.0');
-      input('touchstart');
-      input('pointerdown', 'touch');
-      await jest.advanceTimersByTimeAsync(15_000);
-      expectEngaged(0);
-    });
-
-    test('a single trusted swipe can renew an expired view', async () => {
-      const input = await open(android);
-      input('touchstart');
-      await jest.advanceTimersByTimeAsync(180_000);
-      input('scroll');
-      expect(renewals()).toHaveLength(0);
-      input('touchstart');
-      await jest.advanceTimersByTimeAsync(15_000);
-      expect(renewals()).toHaveLength(1);
-      expectEngaged(5_000);
-    });
-
-    test.each([
-      [2_000, 3_000],
-      [6_000, 0],
-    ])('does not restart the touch window after %i ms in the queue', async (delay, expected) => {
-      const input = await open(android);
-      await jest.advanceTimersByTimeAsync(180_000);
-      let queued!: AnalyticsEvent;
-      client.track.mockImplementationOnce((event) => {
-        queued = event as AnalyticsEvent;
-        return { promise: Promise.resolve({ event: queued, code: 200, message: '' }) };
-      });
-      input('touchstart');
-      input('scroll');
-      await jest.advanceTimersByTimeAsync(delay);
-      await deliverSource(queued);
-      await jest.advanceTimersByTimeAsync(15_000);
-      expectEngaged(expected);
-    });
-
-    test('does not extend an expired touch window with scrolling or transfer it to a new page', async () => {
-      const input = await open(android);
-      input('touchstart');
-      await jest.advanceTimersByTimeAsync(3_000);
-      input('scroll');
-      await jest.advanceTimersByTimeAsync(3_000);
-      input('scroll');
-      await jest.advanceTimersByTimeAsync(9_000);
-      expectEngaged(8_000);
-      input('touchstart');
-      await deliverSource(page());
-      input('scroll');
-      await jest.advanceTimersByTimeAsync(15_000);
-      expectEngaged(0);
-    });
-
-    test('does not renew on a scroll after a suspended inactivity timer', async () => {
-      const input = await open(android, 1_000);
-      input('touchstart');
-      jest.setSystemTime(101_500);
-      input('scroll');
-      await jest.advanceTimersByTimeAsync(0);
-      expectEngaged(1_000);
-      expect(renewals()).toHaveLength(0);
-    });
-
-    test('discards touch activity on opt-out and ignores touches until opt-in', async () => {
-      const input = await open(android);
-      input('touchstart');
-      await plugin.onOptOutChanged!(true);
-      input('touchstart');
-      await plugin.onOptOutChanged!(false);
-      input('scroll');
-      await jest.advanceTimersByTimeAsync(15_000);
-      expect(renewals()).toHaveLength(0);
-    });
-
-    test('does not treat a missing navigator as Facebook', async () => {
-      jest.spyOn(window, 'navigator', 'get').mockReturnValue(undefined as unknown as Navigator);
-      jest.spyOn(document, 'hasFocus').mockReturnValue(false);
-      await setup();
-      await deliverSource(page());
-      await jest.advanceTimersByTimeAsync(15_000);
-      expectEngaged(0);
-    });
+    visibility('hidden');
+    document.dispatchEvent(new Event('scroll'));
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': 0 });
+    visibility('visible');
+    await jest.advanceTimersByTimeAsync(180_000);
+    expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': 5_000 });
+    document.dispatchEvent(new Event('scroll'));
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(renewals()).toHaveLength(1);
+    expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': 5_000 });
   });
 
   test.each([undefined, {}, { pageViewEventType: 'page_view' }])(

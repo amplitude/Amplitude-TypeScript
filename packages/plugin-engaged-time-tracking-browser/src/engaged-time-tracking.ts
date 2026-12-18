@@ -131,7 +131,7 @@ export const engagedTimeTrackingPlugin = (options: EngagedTimeOptions = {}): Enr
         return Promise.resolve(context.revision !== undefined ? null : event);
       pageHref = getGlobalScope()!.location.href;
       revision += 1;
-      return Promise.resolve(pageEngagement.start(event, context?.revision !== undefined) ?? event);
+      return Promise.resolve(pageEngagement.start(event) ?? event);
     },
     teardown: () => {
       installed = false;
