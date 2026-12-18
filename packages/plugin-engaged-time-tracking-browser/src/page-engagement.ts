@@ -61,6 +61,8 @@ export const createPageEngagement = (
 ) => {
   let currentPage: PageState | undefined;
   let inactivityTimer: ReturnType<typeof setTimeout> | undefined;
+  // Facebook can keep a visible article unfocused even while the reader scrolls.
+  const isFacebook = scope.navigator && /\b(?:FB_IAB\/FB4A|FBAN\/(?:FB4A|FBIOS))\b/.test(scope.navigator.userAgent);
   let foreground = isForeground();
   let enabled = true;
   let skippedPage = false;
@@ -82,7 +84,7 @@ export const createPageEngagement = (
   );
 
   function isForeground() {
-    return scope.document.visibilityState === 'visible' && scope.document.hasFocus();
+    return scope.document.visibilityState === 'visible' && (isFacebook || scope.document.hasFocus());
   }
 
   function start(event: Event): Event | undefined {

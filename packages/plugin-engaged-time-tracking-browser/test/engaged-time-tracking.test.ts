@@ -69,6 +69,44 @@ describe('independent engaged-time tracking', () => {
     jest.useRealTimers();
   });
 
+  test.each([
+    ['FB_IAB/FB4A', 10_000],
+    ['FBAN/FB4A', 10_000],
+    ['FBAN/FBIOS', 10_000],
+    ['FBAN/MessengerForiOS', 0],
+  ] as const)('only counts visible, unfocused scrolling in Facebook (%s)', async (marker, expected) => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`Mozilla/5.0 [${marker};FBAV/591.0]`);
+    jest.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await setup();
+    await deliverSource(page());
+    await jest.advanceTimersByTimeAsync(7_000);
+    document.dispatchEvent(new Event('scroll'));
+    await jest.advanceTimersByTimeAsync(8_000);
+    expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': expected });
+  });
+
+  test('resumes an unfocused Facebook page after returning and after three minutes of inactivity', async () => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 [FB_IAB/FB4A;FBAV/591.0]');
+    jest.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await setup();
+    await deliverSource(page());
+    const visibility = (value: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    visibility('hidden');
+    document.dispatchEvent(new Event('scroll'));
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': 0 });
+    visibility('visible');
+    await jest.advanceTimersByTimeAsync(180_000);
+    expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': 5_000 });
+    document.dispatchEvent(new Event('scroll'));
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(renewals()).toHaveLength(1);
+    expect(latest().event_properties).toMatchObject({ '[Amplitude] Engaged Time': 5_000 });
+  });
+
   test.each([undefined, {}, { pageViewEventType: 'page_view' }])(
     'waits for a matching event with options %p, including after focus, navigation, and activation',
     async (options) => {
