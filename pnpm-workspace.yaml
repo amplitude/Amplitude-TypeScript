@@ -15,7 +15,26 @@ overrides:
   js-yaml@3: ^3.15.2
   js-yaml@4: ^4.3.2
   '@babel/plugin-transform-modules-systemjs@7': ^7.29.8
-  node-forge@1: ^1.4.2
+  axios@1: ^1.21.0
+  baseline-browser-mapping@2: ^2.11.0
+  brace-expansion@1: ^1.1.21
+  brace-expansion@2: ^2.1.7
+  brace-expansion@5: ^5.0.12
+  lodash@4: ^4.18.0
+  minimatch@3: ^3.1.3
+  minimatch@5: ^5.1.8
+  minimatch@9: ^9.0.7
+  node-forge@1: ^1.4.4
+  picomatch@2: ^2.3.2
+  picomatch@4: ^4.0.4
+  postcss@8: ^8.5.23
+  smol-toml@1: ^1.9.0
+  tar@7: ^7.5.24
+  terser@5: ^5.51.3
+  ws@6: ^6.2.7
+  ws@7: ^7.5.14
+  ws@8: ^8.23.0
+  yaml@1: ^1.10.3
   follow-redirects@1: ^1.16.2
   'lerna>nx': ^22.7.10
   'lerna>@nx/devkit': ^22.7.10
