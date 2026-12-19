@@ -2,6 +2,7 @@ import { LogLevel } from '@amplitude/analytics-core';
 import { DeviceEventEmitter } from 'react-native';
 
 const nativeSetupMock = jest.fn((..._args: unknown[]) => Promise.resolve());
+const nativeRecordLogMock = jest.fn((..._args: unknown[]) => undefined);
 
 jest.mock('../src/native-module', () => ({
   PluginSessionReplayReactNative: {
@@ -14,6 +15,7 @@ jest.mock('../src/native-module', () => ({
     teardown: jest.fn(() => Promise.resolve()),
     addListener: jest.fn(),
     removeListeners: jest.fn(),
+    recordLog: nativeRecordLogMock,
   },
 }));
 
@@ -138,5 +140,89 @@ describe('SessionReplayPlugin.setup forwards maskLevel to native', () => {
     expect(args[6]).toBe(LogLevel.Debug);
     expect(args[7]).toBe(false);
     expect(args[8]).toBe('conservative');
+  });
+
+  it('forwards recordLogOptions as the 10th positional argument', async () => {
+    const plugin = new SessionReplayPlugin({ recordLogOptions: { logCountThreshold: 50, maxMessageLength: 300 } });
+    await plugin.setup(baseConfig as never, {} as never);
+    expect(setupArgs()[9]).toEqual({ logCountThreshold: 50, maxMessageLength: 300 });
+  });
+
+  it('forwards empty recordLogOptions so native keeps its defaults', async () => {
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(baseConfig as never, {} as never);
+    expect(setupArgs()[9]).toEqual({});
+  });
+});
+
+describe('SessionReplayPlugin.recordLog', () => {
+  const baseConfig = { apiKey: 'test-api-key', deviceId: 'test-device', sessionId: 12345, serverZone: 'US' as const };
+
+  const setUpPlugin = async () => {
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(baseConfig as never, {} as never);
+    return plugin;
+  };
+
+  beforeEach(() => {
+    nativeRecordLogMock.mockReset();
+  });
+
+  it('is a no-op before setup', () => {
+    new SessionReplayPlugin().recordLog('error', 'boom');
+    expect(nativeRecordLogMock).not.toHaveBeenCalled();
+  });
+
+  it('forwards level, message and explicit timestamp', async () => {
+    const plugin = await setUpPlugin();
+    plugin.recordLog('warn', 'careful', 1700000000123);
+    expect(nativeRecordLogMock).toHaveBeenCalledWith('warn', 'careful', 1700000000123);
+  });
+
+  it('forwards custom levels unchanged', async () => {
+    const plugin = await setUpPlugin();
+    plugin.recordLog('info', 'hello', 1);
+    expect(nativeRecordLogMock).toHaveBeenCalledWith('info', 'hello', 1);
+  });
+
+  it('defaults the timestamp to Date.now() at call time', async () => {
+    const plugin = await setUpPlugin();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1234);
+    plugin.recordLog('log', 'msg');
+    plugin.recordLog('log', 'msg', Number.NaN);
+    now.mockRestore();
+    expect(nativeRecordLogMock).toHaveBeenNthCalledWith(1, 'log', 'msg', 1234);
+    expect(nativeRecordLogMock).toHaveBeenNthCalledWith(2, 'log', 'msg', 1234);
+  });
+
+  it('never throws and reports a native failure only once', async () => {
+    const plugin = await setUpPlugin();
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    nativeRecordLogMock.mockImplementation(() => {
+      throw new TypeError('recordLog is not a function');
+    });
+    expect(() => plugin.recordLog('error', 'a')).not.toThrow();
+    expect(() => plugin.recordLog('error', 'b')).not.toThrow();
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
+
+  it('never throws when a console.error override throws', async () => {
+    const plugin = await setUpPlugin();
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {
+      throw new Error('console hook failed');
+    });
+    nativeRecordLogMock.mockImplementation(() => {
+      throw new TypeError('recordLog is not a function');
+    });
+    expect(() => plugin.recordLog('error', 'a')).not.toThrow();
+    consoleError.mockRestore();
+  });
+
+  it('is a no-op after teardown', async () => {
+    const plugin = await setUpPlugin();
+    await plugin.teardown();
+    plugin.recordLog('error', 'boom');
+    expect(nativeRecordLogMock).not.toHaveBeenCalled();
   });
 });

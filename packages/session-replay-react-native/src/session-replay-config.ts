@@ -18,6 +18,30 @@ export interface PrivacyConfig {
 }
 
 /**
+ * Console level shown in the replay's console panel. `'error'`, `'warn'` and
+ * `'log'` are the common levels; any other string (for example `'info'` or
+ * `'debug'`) is forwarded as-is.
+ */
+export type RecordLogLevel = 'error' | 'warn' | 'log' | (string & Record<never, never>);
+
+/**
+ * Limits applied by the native SDK to logs passed to `recordLog`.
+ */
+export interface RecordLogOptions {
+  /**
+   * Maximum number of logs recorded per session.
+   * @default 1000 (native SDK default)
+   */
+  logCountThreshold?: number;
+
+  /**
+   * Maximum message length in characters; longer messages are truncated.
+   * @default 2000 (native SDK default)
+   */
+  maxMessageLength?: number;
+}
+
+/**
  * Configuration for Session Replay React Native SDK
  */
 export interface SessionReplayConfig {
@@ -88,6 +112,12 @@ export interface SessionReplayConfig {
    * @default -1
    */
   sessionId?: string | number;
+
+  /**
+   * Limits for logs recorded with `recordLog`. Omitted fields use the native SDK defaults.
+   * @default {}
+   */
+  recordLogOptions?: RecordLogOptions;
 }
 
 /**
@@ -115,6 +145,8 @@ export const getDefaultConfig: () => Required<Omit<SessionReplayConfigInternal, 
     sampleRate: 0,
     serverZone: 'US',
     sessionId: -1,
+    // Native SDKs own the defaults; only user-supplied limits cross the bridge.
+    recordLogOptions: {},
   };
 };
 export { LogLevel };

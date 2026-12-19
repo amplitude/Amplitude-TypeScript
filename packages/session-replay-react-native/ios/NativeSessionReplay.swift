@@ -121,7 +121,8 @@ class NativeSessionReplay: RCTEventEmitter {
             logger: createdLogger,
             serverZone: serverZone == "EU" ? .EU : .US,
             maskLevel: .fromString(maskLevel),
-            enableRemoteConfig: enableRemoteConfig
+            enableRemoteConfig: enableRemoteConfig,
+            recordLogOptions: .fromDictionary(config["recordLogOptions"] as? NSDictionary)
         )
 
         sessionReplay?.customSessionId = customSessionId
@@ -189,6 +190,13 @@ class NativeSessionReplay: RCTEventEmitter {
         resolve(nil)
     }
 
+    @objc(recordLog:message:timestamp:)
+    func recordLog(_ level: String, message: String, timestamp: Double) {
+        sessionReplay?.recordLog(level: .fromString(level),
+                                 message: message,
+                                 date: Date(timeIntervalSince1970: timestamp / 1000))
+    }
+
     @objc(teardown:reject:)
     func teardown(_ resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) -> Void {
         lifecycleLock.lock()
@@ -233,6 +241,31 @@ private final class UiChangeReceiver: InterfaceSignalReceiver, @unchecked Sendab
 
     func onStartProviding() {}
     func onStopProviding() {}
+}
+
+extension RecordLogLevel {
+    static func fromString(_ level: String) -> RecordLogLevel {
+        switch level {
+        case "error": return .error
+        case "warn": return .warn
+        case "log": return .log
+        default: return RecordLogLevel(level)
+        }
+    }
+}
+
+extension RecordLogOptions {
+    // Only user-supplied limits are passed so the SDK keeps ownership of the defaults.
+    static func fromDictionary(_ options: NSDictionary?) -> RecordLogOptions {
+        let count = (options?["logCountThreshold"] as? NSNumber)?.intValue
+        let length = (options?["maxMessageLength"] as? NSNumber)?.intValue
+        switch (count, length) {
+        case let (count?, length?): return RecordLogOptions(logCountThreshold: count, maxMessageLength: length)
+        case let (count?, nil): return RecordLogOptions(logCountThreshold: count)
+        case let (nil, length?): return RecordLogOptions(maxMessageLength: length)
+        case (nil, nil): return RecordLogOptions()
+        }
+    }
 }
 
 extension MaskLevel {
