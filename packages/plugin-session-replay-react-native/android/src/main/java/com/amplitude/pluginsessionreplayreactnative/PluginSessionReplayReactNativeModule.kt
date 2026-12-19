@@ -6,6 +6,8 @@ import com.amplitude.android.sessionreplay.config.PrivacyConfig
 import com.amplitude.android.sessionreplay.config.RecordLogLevel
 import com.amplitude.android.sessionreplay.config.RecordLogOptions
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
+import java.util.concurrent.atomic.AtomicBoolean
 import com.amplitude.common.Logger
 import com.amplitude.common.android.LogcatLogger
 import com.amplitude.core.ServerZone
@@ -22,6 +24,7 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
   ReactContextBaseJavaModule(reactContext) {
   // SDK calls can synchronously emit UI changes, so use a separate lifecycle lock.
   private val lifecycleLock = Any()
+  private val hasReportedRecordLogFailure = AtomicBoolean(false)
   private lateinit var sessionReplay: SessionReplay
   @Volatile private var recordingRequested = false
   @Volatile private var invalidated = false
@@ -105,6 +108,7 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
       recordingRequested = false
     }
     sessionReplay = nextSessionReplay
+    hasReportedRecordLogFailure.set(false)
     previousSessionReplay?.shutdown()
     if (autoStart) start()
   }
@@ -201,7 +205,9 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
       sessionReplay.recordLog(recordLogLevel(level), message, timestamp.toLong())
     } catch (e: Exception) {
       // A void method has no promise to reject; an escaping exception would crash the app.
-      LogcatLogger.logger.error("recordLog failed: ${e.message}")
+      if (hasReportedRecordLogFailure.compareAndSet(false, true)) {
+        LogcatLogger.logger.error("recordLog failed; further failures are not reported: ${e.message}")
+      }
     }
   }
 
@@ -227,7 +233,7 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
 
     // Only user-supplied limits override the SDK defaults.
     fun recordLogOptions(options: ReadableMap?): RecordLogOptions {
-      fun intOrNull(key: String) = if (options?.hasKey(key) == true && !options.isNull(key)) options.getDouble(key).toInt() else null
+      fun intOrNull(key: String) = if (options?.hasKey(key) == true && options.getType(key) == ReadableType.Number) options.getDouble(key).toInt() else null
       return RecordLogOptions {
         intOrNull("logCountThreshold")?.let { logCountThreshold = it }
         intOrNull("maxMessageLength")?.let { maxMessageLength = it }

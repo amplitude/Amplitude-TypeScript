@@ -79,6 +79,18 @@ describe('recordLog', () => {
     expect(logger.error).toHaveBeenCalledTimes(1);
   });
 
+  it('never throws when the failure report itself throws', async () => {
+    const { init, recordLog, logger } = loadSdk();
+    await init({ apiKey: 'key' });
+    nativeRecordLog.mockImplementation(() => {
+      throw new TypeError('recordLog is not a function');
+    });
+    logger.error.mockImplementation(() => {
+      throw new Error('console hook failed');
+    });
+    expect(() => recordLog('error', 'a')).not.toThrow();
+  });
+
   it('is a no-op after teardown', async () => {
     const { init, recordLog, teardown } = loadSdk();
     await init({ apiKey: 'key' });

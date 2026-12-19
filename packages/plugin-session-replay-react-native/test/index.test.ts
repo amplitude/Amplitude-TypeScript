@@ -207,6 +207,18 @@ describe('SessionReplayPlugin.recordLog', () => {
     consoleError.mockRestore();
   });
 
+  it('never throws when a console.error override throws', async () => {
+    const plugin = await setUpPlugin();
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {
+      throw new Error('console hook failed');
+    });
+    nativeRecordLogMock.mockImplementation(() => {
+      throw new TypeError('recordLog is not a function');
+    });
+    expect(() => plugin.recordLog('error', 'a')).not.toThrow();
+    consoleError.mockRestore();
+  });
+
   it('is a no-op after teardown', async () => {
     const plugin = await setUpPlugin();
     await plugin.teardown();

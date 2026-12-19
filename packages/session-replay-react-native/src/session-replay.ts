@@ -383,6 +383,10 @@ export function recordLog(level: RecordLogLevel, message: string, timestamp?: nu
     // caller may route back into recordLog.
     if (hasReportedRecordLogFailure) return;
     hasReportedRecordLogFailure = true;
-    logger.error('recordLog failed; further failures are not reported.', error);
+    try {
+      logger.error('recordLog failed; further failures are not reported.', error);
+    } catch {
+      // A throwing console override must not break the never-throws contract.
+    }
   }
 }

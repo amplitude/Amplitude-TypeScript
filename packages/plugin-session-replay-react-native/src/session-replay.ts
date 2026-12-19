@@ -130,7 +130,11 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
       // Report once: console output may be routed back into recordLog by the caller.
       if (this.hasReportedRecordLogFailure) return;
       this.hasReportedRecordLogFailure = true;
-      console.error('Amplitude Session Replay: recordLog failed; further failures are not reported.', error);
+      try {
+        console.error('Amplitude Session Replay: recordLog failed; further failures are not reported.', error);
+      } catch {
+        // A throwing console override must not break the never-throws contract.
+      }
     }
   }
 
