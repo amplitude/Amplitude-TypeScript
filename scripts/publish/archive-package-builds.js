@@ -2,6 +2,9 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// This script turns the built packages into a tarball
+// that can be uploaded to NPM
+
 const packages = new Map();
 for (const manifest of fs.globSync('packages/*/package.json')) {
   const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));

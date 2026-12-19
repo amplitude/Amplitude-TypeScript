@@ -5,7 +5,10 @@ const os = require('node:os');
 const path = require('node:path');
 const tar = require('tar');
 
-// Compare unpacked bytes, including compressed SDK assets, without extracting registry files.
+// This script compares the NPM Tarballs we produced here, to what's in NPM latest
+// Used by dry-run to ensure the published tarballs matched latest so that we know
+// the workflow works as expected.
+
 async function inventory(file) {
   const files = new Map();
   await tar.list({

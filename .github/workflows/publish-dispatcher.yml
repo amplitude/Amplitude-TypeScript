@@ -123,6 +123,19 @@ jobs:
             exit 1
           fi
 
+      - name: Verify prerelease is strictly ahead of main
+        if: inputs.releaseType == 'prerelease'
+        run: |
+          git fetch --no-tags origin refs/heads/main
+          if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "::error::prerelease must include the latest main commit. Update prerelease and retry."
+            exit 1
+          fi
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "::error::prerelease and main point to the same commit. There are no prerelease commits to publish."
+            exit 1
+          fi
+
       - name: Configure Git for versioning
         run: |
           git config user.name amplitude-sdk-dev
@@ -286,9 +299,9 @@ jobs:
 
       # ============================================================================
       # TODO AFTER MERGE TO MAIN
-      # Once main has restore-package-builds.js and the tar dependency, remove the
+      # Once main has extract-package-builds.js and the tar dependency, remove the
       # next two dry-run steps and the TOOLS variable from the restore step.
-      # All runs can then use: node scripts/publish/restore-package-builds.js --restore
+      # All runs can then use: node scripts/publish/extract-package-builds.js --restore
       # Also remove the .publish-tools/ prefix from the final dry-run comparison.
       # ============================================================================
       - name: (TEMPORARY) Check out dry-run validation tools
@@ -308,7 +321,7 @@ jobs:
       - name: Validate and restore versioned package outputs
         env:
           TOOLS: ${{ inputs.releaseType == 'dry-run' && '.publish-tools' || '.' }}
-        run: node "$TOOLS/scripts/publish/restore-package-builds.js" --restore
+        run: node "$TOOLS/scripts/publish/extract-package-builds.js" --restore
 
       - name: Check AWS role for release uploads
         if: inputs.releaseType != 'dry-run'
@@ -345,4 +358,4 @@ jobs:
 
       - name: Compare dry-run tarballs with npm latest
         if: inputs.releaseType == 'dry-run'
-        run: node .publish-tools/scripts/publish/compare-npm-tarballs.js
+        run: node .publish-tools/scripts/publish/validate-npm-tarballs.js

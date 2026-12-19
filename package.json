@@ -15,8 +15,6 @@
     "deploy:publish": "pnpm -r --filter \"./packages/**\" stage publish --no-git-checks",
     "deploy:publish:check-packages": "node ./scripts/publish/check-npm-packages-published.js",
     "deploy:publish:dry-run": "DRY_RUN=true pnpm -r --filter \"./packages/**\" publish --dry-run --no-git-checks",
-    "deploy:validate-builds": "node scripts/publish/restore-package-builds.js",
-    "deploy:extract-builds": "node scripts/publish/restore-package-builds.js --extract",
     "deploy:pack": "DRY_RUN=true pnpm -r --filter \"./packages/**\" pack",
     "deploy:publish:bootstrap": "bash ./scripts/publish/bootstrap-npm-package.sh",
     "dev": "concurrently \"pnpm run watch\" \"vite dev --open\"",

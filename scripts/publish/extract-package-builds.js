@@ -4,6 +4,11 @@ const { pipeline } = require('node:stream/promises');
 const { parseArgs } = require('node:util');
 const tar = require('tar');
 
+// This script unpacks the tarball into the local checkout
+// so that we can publish the packages to NPM. 
+// It also validates the tarball to ensure it contains the expected files.
+// and fails if it finds: duplicates, links, or unsafe paths.
+
 const { values, positionals } = parseArgs({
   options: { extract: { type: 'string' }, restore: { type: 'boolean' } },
   allowPositionals: true,
