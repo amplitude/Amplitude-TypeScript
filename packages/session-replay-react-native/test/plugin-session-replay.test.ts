@@ -136,4 +136,41 @@ describe('SessionReplayPlugin Integration', () => {
     expect(enriched).toEqual(event);
     expect(NativeModules.AMPNativeSessionReplay.setup).not.toHaveBeenCalled();
   });
+  it('forwards recordLogOptions to native setup', async () => {
+    const recordLogOptions = { logCountThreshold: 10, maxMessageLength: 20 };
+    const plugin = new SessionReplayPlugin({ autoStart: false, recordLogOptions });
+    await plugin.setup(minimalConfig, mockReactNativeClient);
+    expect(NativeModules.AMPNativeSessionReplay.setup).toHaveBeenCalledWith(
+      expect.objectContaining({ recordLogOptions }),
+    );
+  });
+
+  it('defaults recordLogOptions to {} in native setup', async () => {
+    const plugin = new SessionReplayPlugin({ autoStart: false });
+    await plugin.setup(minimalConfig, mockReactNativeClient);
+    expect(NativeModules.AMPNativeSessionReplay.setup).toHaveBeenCalledWith(
+      expect.objectContaining({ recordLogOptions: {} }),
+    );
+  });
+
+  it('drops recordLog before setup', () => {
+    const plugin = new SessionReplayPlugin();
+    plugin.recordLog('error', 'boom', 1000);
+    expect(NativeModules.AMPNativeSessionReplay.recordLog).not.toHaveBeenCalled();
+  });
+
+  it('forwards recordLog to native after setup', async () => {
+    const plugin = new SessionReplayPlugin({ autoStart: false });
+    await plugin.setup(minimalConfig, mockReactNativeClient);
+    plugin.recordLog('warn', 'careful', 1000);
+    expect(NativeModules.AMPNativeSessionReplay.recordLog).toHaveBeenCalledWith('warn', 'careful', 1000);
+  });
+
+  it('drops recordLog after teardown', async () => {
+    const plugin = new SessionReplayPlugin({ autoStart: false });
+    await plugin.setup(minimalConfig, mockReactNativeClient);
+    await plugin.teardown();
+    plugin.recordLog('error', 'boom', 1000);
+    expect(NativeModules.AMPNativeSessionReplay.recordLog).not.toHaveBeenCalled();
+  });
 });
