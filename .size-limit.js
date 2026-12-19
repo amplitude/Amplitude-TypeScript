@@ -25,8 +25,10 @@ const limits = [
     // session (SRC-501), about +0.4kb gzipped.
     // 239kb → 240kb: autocapture adds the click cell properties to
     // [Amplitude] Element Clicked, about +0.5kb gzipped.
+    // 240kb → 241kb: main reached 240,098 bytes gzipped after the
+    // Session Replay iframe and privacy updates (#2271, #2270).
     path: './packages/unified/lib/scripts/amplitude-min.umd.js.gz',
-    limit: '240kb',
+    limit: '241kb',
     brotli: false,
     ...fileOnly,
   },
