@@ -1,6 +1,6 @@
 /** Completed HTTP request metadata used to construct a network analytics event. */
 export interface NetworkRequestEventProperties {
-  /** Request URL. Query and fragment become separate properties; callers must sanitize sensitive values. */
+  /** Request URL. The query is recorded separately and the fragment is discarded. Callers must sanitize sensitive values. */
   url: string;
   /** HTTP request method. */
   method: string;

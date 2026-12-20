@@ -54,6 +54,7 @@ export interface NetworkCaptureRule {
   hosts?: string[];
   /**
    * URL patterns to allow for network capture. Supports wildcard.
+   * Matches the observed URL with credentials and fragments removed and query values masked as `***`.
    *
    * This takes precedence over `hosts`
    * @defaultValue `["*"]` all URLs

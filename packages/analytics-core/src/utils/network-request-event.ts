@@ -14,7 +14,6 @@ export function formatNetworkRequestEvent(properties: NetworkRequestEventData) {
   const eventProperties = {
     '[Amplitude] URL': properties.url.hrefWithoutQueryOrHash,
     '[Amplitude] URL Query': properties.url.query,
-    '[Amplitude] URL Fragment': properties.url.fragment,
     '[Amplitude] Request Method': properties.method,
     '[Amplitude] Status Code': properties.statusCode,
     '[Amplitude] Start Time': properties.startTime,

@@ -229,7 +229,6 @@ export function shouldTrackNetworkEvent(networkEvent: NetworkRequestEvent, optio
 export type NetworkAnalyticsEvent = {
   ['[Amplitude] URL']: string;
   ['[Amplitude] URL Query']?: string;
-  ['[Amplitude] URL Fragment']?: string;
   ['[Amplitude] Request Method']: string;
   ['[Amplitude] Status Code']?: number;
   ['[Amplitude] Start Time']?: number; // unix timestamp

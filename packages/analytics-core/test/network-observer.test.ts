@@ -80,6 +80,25 @@ describe('NetworkObserver', () => {
   };
 
   describe('successful requests', () => {
+    it.each([
+      [
+        'https://user:pass@api.example.com/data?key=secret&key=second#private',
+        'https://api.example.com/data?key=***&key=***',
+      ],
+      ['//user:pass@api.example.com/data#private', 'https://api.example.com/data'],
+      ['/data?first+name=secret&empty=#private', '/data?first+name=***&empty=***'],
+      ['/data?key=%ZZ#private', '/data'],
+      ['https://user:pass@[invalid/data?key=secret#private', ''],
+    ])('sanitizes %s only for subscribers', async (url, expected) => {
+      originalFetchMock.mockResolvedValue({ status: 200 });
+      networkObserver.subscribe(new NetworkEventCallback(callback));
+
+      await globalScope.fetch(url);
+
+      expect(originalFetchMock).toHaveBeenCalledWith(url, undefined);
+      expect(events[0].url).toBe(expected);
+    });
+
     it('should track successful fetch requests with headers', async () => {
       // Create a simple mock response
       const headers = new Headers();
@@ -243,12 +262,12 @@ describe('NetworkObserver', () => {
 
   describe('failed requests', () => {
     it('should track network errors', async () => {
-      const networkError = new TypeError('Failed to fetch');
+      const networkError = new TypeError('Failed to fetch https://api.example.com/data?token=secret');
       originalFetchMock.mockRejectedValue(networkError);
 
       networkObserver.subscribe(new NetworkEventCallback(callback));
 
-      await expect(globalScope.fetch('https://api.example.com/data')).rejects.toThrow('Failed to fetch');
+      await expect(globalScope.fetch('https://api.example.com/data')).rejects.toBe(networkError);
 
       expect(events).toHaveLength(1);
       const networkRequestEvent = events[0];
@@ -287,7 +306,7 @@ describe('NetworkObserver', () => {
         url: 'https://api.example.com/data',
         error: {
           name: 'AbortError',
-          message: 'Aborted',
+          message: 'Failed to fetch',
         },
       });
       expect(events[0].status).toBe(0);
@@ -304,7 +323,7 @@ describe('NetworkObserver', () => {
       expect(events).toHaveLength(1);
       expect(events[0].error).toEqual({
         name: 'UnknownError',
-        message: 'An unknown error occurred',
+        message: 'Failed to fetch',
       });
     });
   });
@@ -942,14 +961,14 @@ describe('observeXhr', () => {
       const originalSetRequestHeaderSpy = jest.spyOn(MockXHR.prototype, 'setRequestHeader');
       const callback = (event: NetworkRequestEvent) => {
         try {
-          expect(originalOpenSpy).toHaveBeenCalledWith('GET', 'https://api.example.com/data');
+          expect(originalOpenSpy).toHaveBeenCalledWith('GET', 'https://api.example.com/data?token=secret#private');
           expect(originalSendSpy).toHaveBeenCalledWith('hello world!');
           expect(originalSetRequestHeaderSpy).toHaveBeenCalledWith('Authorization', 'secretpassword!');
           expect(originalSetRequestHeaderSpy).toHaveBeenCalledWith('X-Custom-Header', 'customvalue');
           expect(event.status).toBe(200);
           expect(event.type).toBe('xhr');
           expect(event.method).toBe('GET');
-          expect(event.url).toBe('https://api.example.com/data');
+          expect(event.url).toBe('https://api.example.com/data?token=***');
           expect(event.responseWrapper?.headers([...SAFE_HEADERS])).toEqual({
             'Content-Type': 'application/json',
             'Content-Length': '1234',
@@ -973,7 +992,7 @@ describe('observeXhr', () => {
       networkObserver.subscribe(new NetworkEventCallback(callback), undefined, true);
       const XMLHttpRequest = (networkObserver as unknown as any).globalScope.XMLHttpRequest;
       const xhr = new XMLHttpRequest();
-      xhr.open('GET', 'https://api.example.com/data');
+      xhr.open('GET', 'https://api.example.com/data?token=secret#private');
       xhr.setRequestHeader('Authorization', 'secretpassword!');
       xhr.setRequestHeader('X-Custom-Header', 'customvalue');
       xhr.send('hello world!');
@@ -1427,7 +1446,6 @@ describe('basic auth', () => {
       0,
     );
     expect(events).toHaveLength(1);
-    console.log(events[0].url);
     expect(events[0].url).toBe('https://api.example.com/data');
   });
 });

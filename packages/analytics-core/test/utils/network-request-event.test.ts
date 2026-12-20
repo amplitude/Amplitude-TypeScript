@@ -29,7 +29,6 @@ describe('createNetworkRequestEvent', () => {
       event_properties: {
         '[Amplitude] URL': 'https://example.com/orders',
         '[Amplitude] URL Query': 'sort=recent',
-        '[Amplitude] URL Fragment': 'details',
         '[Amplitude] Request Method': 'POST',
         '[Amplitude] Status Code': 503,
         '[Amplitude] Start Time': 1700000000000,
@@ -38,6 +37,11 @@ describe('createNetworkRequestEvent', () => {
         '[Amplitude] Request Type': 'custom',
       },
     });
+  });
+
+  test.each(['', '#private'])('omits the fragment property for a URL ending in %j', (suffix) => {
+    const event = createNetworkRequestEvent({ ...request, url: 'https://example.com/orders' + suffix });
+    expect(event?.event_properties).not.toHaveProperty(['[Amplitude] URL Fragment']);
   });
 
   test('maps every optional field without dropping zero or empty values', () => {
@@ -144,7 +148,6 @@ test('formats captured observations without changing optional timing or validati
   expect(event.event_properties).toStrictEqual({
     '[Amplitude] URL': 'https://example.com/orders',
     '[Amplitude] URL Query': '',
-    '[Amplitude] URL Fragment': '',
     '[Amplitude] Request Method': ' ',
     '[Amplitude] Status Code': 0,
     '[Amplitude] Start Time': -1,

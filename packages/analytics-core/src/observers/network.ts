@@ -64,6 +64,28 @@ function safeInvoke(fn: () => void) {
   }
 }
 
+// Match Session Replay network logging without changing the URL used by the application.
+function sanitizeRequestUrl(url: string): string {
+  const rawPath = url.split(/[?#]/, 1)[0];
+  // If parsing fails, an @ could be part of the credentials.
+  let path = rawPath.includes('@') ? '' : rawPath;
+  try {
+    const parsed = new URL(url, 'https://example.invalid');
+    if (parsed.username || parsed.password || /^https?:\/\//i.test(url)) {
+      path = parsed.origin + parsed.pathname;
+    }
+    if (!parsed.search) return path;
+
+    // URLSearchParams tolerates malformed escapes. Drop the query instead.
+    decodeURIComponent(parsed.search);
+    const masked = new URLSearchParams();
+    parsed.searchParams.forEach((_, name) => masked.append(name, '***'));
+    return `${path}?${masked.toString()}`;
+  } catch {
+    return path;
+  }
+}
+
 export class NetworkObserver {
   private eventCallbacks: Map<string, NetworkEventCallback> = new Map();
   // eslint-disable-next-line no-restricted-globals
@@ -161,15 +183,6 @@ export class NetworkObserver {
       url = requestInfo?.toString?.();
     }
 
-    // strip basic auth from the URL
-    if (url) {
-      try {
-        const parsedUrl = new URL(url);
-        // reconstruct the URL without the basic auth
-        url = `${parsedUrl.protocol}//${parsedUrl.host}${parsedUrl.pathname}${parsedUrl.search}${parsedUrl.hash}`;
-        // eslint-disable-next-line no-empty
-      } catch (err) {}
-    }
     method = requestWrapper?.method || method;
 
     let status, error;
@@ -180,7 +193,8 @@ export class NetworkObserver {
     if (typedError) {
       error = {
         name: typedError.name || 'UnknownError',
-        message: typedError.message || 'An unknown error occurred',
+        // Fetch errors can include the original URL.
+        message: 'Failed to fetch',
       };
       status = 0;
     }
@@ -193,7 +207,7 @@ export class NetworkObserver {
       method,
       startTime, // timestamp and startTime are aliases
       startTime,
-      url,
+      url && sanitizeRequestUrl(url),
       requestWrapper,
       status,
       duration,
