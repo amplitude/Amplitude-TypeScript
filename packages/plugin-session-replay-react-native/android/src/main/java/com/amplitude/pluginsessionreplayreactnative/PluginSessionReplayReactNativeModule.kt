@@ -51,7 +51,10 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
   }
 
   @ReactMethod
-  fun setup(apiKey: String, deviceId: String?, sessionId: Double, serverZone: String?, sampleRate: Double, enableRemoteConfig: Boolean, logLevel: Int, autoStart: Boolean, maskLevel: String, recordLogOptions: ReadableMap?) = synchronized(lifecycleLock) {
+  fun setup(apiKey: String, deviceId: String?, sessionId: Double, serverZone: String?, sampleRate: Double, enableRemoteConfig: Boolean, logLevel: Int, autoStart: Boolean, maskLevel: String, recordLogOptions: ReadableMap?, @Suppress("UNUSED_PARAMETER") quality: String) = synchronized(lifecycleLock) {
+    // `quality` is iOS only; Android ignores it. The parameter still has to exist
+    // because JS passes the same positional arguments on both platforms, and the
+    // bridge rejects a call whose argument count doesn't match.
     LogcatLogger.logger.logMode = when (logLevel) {
         0 -> Logger.LogMode.OFF
         1 -> Logger.LogMode.ERROR

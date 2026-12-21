@@ -64,7 +64,7 @@ class PluginSessionReplayReactNative: RCTEventEmitter {
         stateLock.withLock { hasUiChangeListeners = false }
     }
     
-    @objc(setup:deviceId:sessionId:serverZone:sampleRate:enableRemoteConfig:logLevel:autoStart:maskLevel:recordLogOptions:resolve:reject:)
+    @objc(setup:deviceId:sessionId:serverZone:sampleRate:enableRemoteConfig:logLevel:autoStart:maskLevel:recordLogOptions:quality:resolve:reject:)
     func setup(_ apiKey: String,
                deviceId: String,
                sessionId: NSNumber,
@@ -75,6 +75,7 @@ class PluginSessionReplayReactNative: RCTEventEmitter {
                autoStart: Bool,
                maskLevel: String,
                recordLogOptions: NSDictionary?,
+               quality: String,
                resolve: RCTPromiseResolveBlock,
                reject: RCTPromiseRejectBlock) -> Void {
         lifecycleLock.lock()
@@ -95,8 +96,11 @@ class PluginSessionReplayReactNative: RCTEventEmitter {
             Log Level: \(logLevel)
             Auto Start: \(autoStart)
             Mask Level: \(maskLevel)
+            Quality: \(quality)
             """
         )
+        let logger = ConsoleLogger(logLevel: logLevel)
+        let qualityProfile = QualityProfile.fromString(quality, logger: logger)
         removeUiChangeReceiver()
         stateLock.withLock { recordingRequested = false }
         sessionReplay?.stop()
@@ -104,11 +108,14 @@ class PluginSessionReplayReactNative: RCTEventEmitter {
                                       deviceId: deviceId,
                                       sessionId: sessionId.int64Value,
                                       sampleRate: sampleRate,
-                                      logger:ConsoleLogger(logLevel: logLevel),
+                                      quality: qualityProfile,
+                                      logger: logger,
                                       serverZone: serverZone == "EU" ? .EU : .US,
                                       maskLevel: .fromString(maskLevel),
                                       enableRemoteConfig: enableRemoteConfig,
                                       recordLogOptions: .fromDictionary(recordLogOptions))
+        // Log what the SDK actually uses: 'auto' resolves per device model here.
+        logger.log(message: "Resolved quality: \(sessionReplay.quality.name)")
         attachUiChangeReceiver()
         if (autoStart) {
             stateLock.withLock { recordingRequested = true }
@@ -248,6 +255,40 @@ extension MaskLevel {
             return .conservative
         default:
             return .medium
+        }
+    }
+}
+
+extension QualityProfile {
+    /// Maps the JS `quality` option. Unknown values fall back to `.high`, the
+    /// SDK default, and log a warning.
+    static func fromString(_ input: String, logger: CoreLogger?) -> QualityProfile {
+        switch input.lowercased() {
+        case "low":
+            return .low
+        case "medium":
+            return .medium
+        case "high":
+            return .high
+        case "auto":
+            return QualityProfile.automatic
+        default:
+            logger?.warn(message: "Unknown quality '\(input)'; expected low, medium, high or auto. Using high.")
+            return .high
+        }
+    }
+
+    /// Case name for logs: string interpolation of an @objc enum prints only its type name.
+    var name: String {
+        switch self {
+        case .low:
+            return "low"
+        case .medium:
+            return "medium"
+        case .high:
+            return "high"
+        @unknown default:
+            return "unknown(\(rawValue))"
         }
     }
 }
