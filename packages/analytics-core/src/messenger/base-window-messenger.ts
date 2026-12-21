@@ -56,7 +56,7 @@ class BaseWindowMessenger implements Messenger {
   private pendingMessages = new Map<string, any[]>();
 
   /**
-   * Tracks in-flight and completed script loads by URL and integrity.
+   * Tracks in-flight and completed script loads by URL.
    * Using a map, this prevents duplicate loads before the first resolves.
    */
   private scriptLoadPromises = new Map<string, Promise<void>>();
@@ -131,27 +131,26 @@ class BaseWindowMessenger implements Messenger {
   }
 
   /**
-   * Load a script once for a given URL and optional subresource integrity hash.
+   * Load a script once, deduplicating by URL.
    * Safe against concurrent calls — the second call awaits the first's in-flight Promise
    * rather than triggering a duplicate load.
    */
-  async loadScriptOnce(url: string, integrity?: string): Promise<void> {
-    const key = JSON.stringify([url, integrity || null]);
-    const existing = this.scriptLoadPromises.get(key);
+  async loadScriptOnce(url: string): Promise<void> {
+    const existing = this.scriptLoadPromises.get(url);
     if (existing) {
       return existing;
     }
 
-    const loadPromise = asyncLoadScript(url, integrity).then(() => {
+    const loadPromise = asyncLoadScript(url).then(() => {
       // Resolve to void
     });
-    this.scriptLoadPromises.set(key, loadPromise);
+    this.scriptLoadPromises.set(url, loadPromise);
 
     try {
       await loadPromise;
     } catch (error) {
       // Remove failed loads so they can be retried
-      this.scriptLoadPromises.delete(key);
+      this.scriptLoadPromises.delete(url);
       throw error;
     }
   }

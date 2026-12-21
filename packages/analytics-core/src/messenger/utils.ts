@@ -2,11 +2,12 @@
 
 /**
  * Dynamically loads an external script by appending a <script> tag to the document head.
- * Reuses existing script tags for requests without an integrity hash.
+ * Deduplicates by checking if a script with the same src already exists.
  */
-export const asyncLoadScript = (url: string, integrity?: string): Promise<{ status: boolean }> => {
-  // An existing tag's presence does not confirm that the browser verified its integrity.
-  if (!integrity && document.querySelector(`script[src="${CSS.escape(url)}"]`)) {
+export const asyncLoadScript = (url: string): Promise<{ status: boolean }> => {
+  // Dedup: if a script with this src already exists, resolve immediately
+  const existing = document.querySelector(`script[src="${CSS.escape(url)}"]`);
+  if (existing) {
     return Promise.resolve({ status: true });
   }
 
@@ -15,10 +16,6 @@ export const asyncLoadScript = (url: string, integrity?: string): Promise<{ stat
       const scriptElement = document.createElement('script');
       scriptElement.type = 'text/javascript';
       scriptElement.async = true;
-      if (integrity) {
-        scriptElement.setAttribute('integrity', integrity);
-        scriptElement.crossOrigin = 'anonymous';
-      }
       scriptElement.src = url;
       scriptElement.addEventListener(
         'load',
@@ -28,7 +25,6 @@ export const asyncLoadScript = (url: string, integrity?: string): Promise<{ stat
         { once: true },
       );
       scriptElement.addEventListener('error', () => {
-        scriptElement.remove();
         reject({
           status: false,
           message: `Failed to load the script ${url}`,

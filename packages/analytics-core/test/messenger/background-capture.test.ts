@@ -5,10 +5,7 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 import { enableBackgroundCapture } from '../../src/messenger/background-capture';
 import type { BaseWindowMessenger, ActionHandler } from '../../src/messenger/base-window-messenger';
-import {
-  AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL,
-  AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL_SRI_HASH,
-} from '../../src/messenger/constants';
+import { AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL } from '../../src/messenger/constants';
 
 const BG_CAPTURE_BRAND = '__AMPLITUDE_BACKGROUND_CAPTURE__';
 
@@ -81,10 +78,7 @@ describe('enableBackgroundCapture', () => {
       await new Promise(process.nextTick);
 
       const expectedUrl = new URL(AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL, 'https://app.amplitude.com').toString();
-      expect(messenger.loadScriptOnce).toHaveBeenCalledWith(
-        expectedUrl,
-        AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL_SRI_HASH,
-      );
+      expect(messenger.loadScriptOnce).toHaveBeenCalledWith(expectedUrl);
       expect(messenger.logger?.debug).toHaveBeenCalledWith('Initializing background capture (external script)');
       expect(messenger.logger?.debug).toHaveBeenCalledWith('Background capture script loaded (external)');
       expect((window as any).amplitudeBackgroundCapture).toHaveBeenCalledWith({
@@ -181,7 +175,7 @@ describe('enableBackgroundCapture', () => {
       await new Promise(process.nextTick);
 
       const expectedUrl = new URL('https://custom.cdn.com/bg.js', 'https://app.amplitude.com').toString();
-      expect(messenger.loadScriptOnce).toHaveBeenCalledWith(expectedUrl, undefined);
+      expect(messenger.loadScriptOnce).toHaveBeenCalledWith(expectedUrl);
 
       delete (window as any).amplitudeBackgroundCapture;
     });

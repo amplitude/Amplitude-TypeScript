@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-globals */
 import type { BaseWindowMessenger } from './base-window-messenger';
 import { parseBackgroundCaptureDeviceMode } from './background-capture-types';
-import { AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL, AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL_SRI_HASH } from './constants';
+import { AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL } from './constants';
 
 /**
  * Brand key set on the messenger instance to track whether background capture
@@ -38,10 +38,6 @@ export function enableBackgroundCapture(messenger: BaseWindowMessenger, options?
   messenger.registerActionHandler('initialize-background-capture', (data) => {
     messenger.logger?.debug?.('Initializing background capture (external script)');
     const resolvedUrl = new URL(scriptUrl, messenger.endpoint).toString();
-    const integrity =
-      resolvedUrl === AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL
-        ? AMPLITUDE_BACKGROUND_CAPTURE_SCRIPT_URL_SRI_HASH
-        : undefined;
 
     const initialDeviceMode =
       data && typeof data === 'object'
@@ -49,7 +45,7 @@ export function enableBackgroundCapture(messenger: BaseWindowMessenger, options?
         : undefined;
 
     messenger
-      .loadScriptOnce(resolvedUrl, integrity)
+      .loadScriptOnce(resolvedUrl)
       .then(() => {
         messenger.logger?.debug?.('Background capture script loaded (external)');
         // eslint-disable-next-line

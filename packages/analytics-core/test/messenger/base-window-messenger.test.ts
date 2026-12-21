@@ -540,7 +540,7 @@ describe('BaseWindowMessenger', () => {
 
       await messenger.loadScriptOnce('https://cdn.example.com/script.js');
 
-      expect(utils.asyncLoadScript).toHaveBeenCalledWith('https://cdn.example.com/script.js', undefined);
+      expect(utils.asyncLoadScript).toHaveBeenCalledWith('https://cdn.example.com/script.js');
     });
 
     test('should deduplicate concurrent calls to the same URL', async () => {
@@ -563,19 +563,6 @@ describe('BaseWindowMessenger', () => {
       await messenger.loadScriptOnce('https://cdn.example.com/b.js');
 
       expect(utils.asyncLoadScript).toHaveBeenCalledTimes(2);
-    });
-
-    test('should deduplicate matching integrity requests without reusing an unsigned load', async () => {
-      messenger = getOrCreateWindowMessenger();
-      const loadSpy = jest.spyOn(utils, 'asyncLoadScript').mockResolvedValue({ status: true });
-      const url = 'https://cdn.example.com/script.js';
-      const integrity = 'sha384-example';
-
-      await messenger.loadScriptOnce(url);
-      await Promise.all([messenger.loadScriptOnce(url, integrity), messenger.loadScriptOnce(url, integrity)]);
-
-      expect(loadSpy).toHaveBeenCalledTimes(2);
-      expect(loadSpy).toHaveBeenLastCalledWith(url, integrity);
     });
 
     test('should remove failed loads from cache so retries work', async () => {
