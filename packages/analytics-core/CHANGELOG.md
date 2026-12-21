@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [2.68.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.68.0...@amplitude/analytics-core@2.68.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **analytics-core:** do not throw when an identify array value contains null ([#2274](https://github.com/amplitude/Amplitude-TypeScript/issues/2274)) ([9ae54e5](https://github.com/amplitude/Amplitude-TypeScript/commit/9ae54e540f9cec36d40025d0c19ec589c2eb4095))
+* **analytics-core:** verify background capture script integrity ([#2272](https://github.com/amplitude/Amplitude-TypeScript/issues/2272)) ([af52a35](https://github.com/amplitude/Amplitude-TypeScript/commit/af52a352471db869a5893a9bf973de3cb905b835))
+
+
+
+
+
 # [2.68.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.65.0...@amplitude/analytics-core@2.68.0) (2026-12-12)
 
 
