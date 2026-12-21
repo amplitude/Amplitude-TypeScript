@@ -7,8 +7,9 @@ const fileOnly = {
 const limits = [
   {
     // analytics-browser bundle
+    // 77kb → 78kb: Facebook in-app browser focus handling adds ~60 bytes gzipped.
     path: './packages/analytics-browser/lib/scripts/amplitude-min.js.gz',
-    limit: '77kb',
+    limit: '78kb',
     brotli: false,
     ...fileOnly,
   },
@@ -25,8 +26,9 @@ const limits = [
     // session (SRC-501), about +0.4kb gzipped.
     // 239kb → 240kb: autocapture adds the click cell properties to
     // [Amplitude] Element Clicked, about +0.5kb gzipped.
+    // 240kb → 241kb: the same Facebook fix adds ~70 bytes to a 240.1kb baseline.
     path: './packages/unified/lib/scripts/amplitude-min.umd.js.gz',
-    limit: '240kb',
+    limit: '241kb',
     brotli: false,
     ...fileOnly,
   },
