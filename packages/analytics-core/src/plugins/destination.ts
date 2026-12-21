@@ -214,13 +214,13 @@ export class Destination implements DestinationPlugin {
     }
   }
 
-  removeEventsExceedFlushMaxRetries(list: Context[]) {
+  removeEventsExceedFlushMaxRetries(list: Context[], statusCode?: number) {
     return list.filter((context) => {
       context.attempts += 1;
       if (context.attempts < this.config.flushMaxRetries) {
         return true;
       }
-      void this.fulfillRequest([context], 500, MAX_RETRIES_EXCEEDED_MESSAGE);
+      void this.fulfillRequest([context], 500, MAX_RETRIES_EXCEEDED_MESSAGE, statusCode);
       return false;
     });
   }
@@ -455,8 +455,10 @@ export class Destination implements DestinationPlugin {
       }
       default: {
         // log intermediate event status before retry
-        this.config.loggerProvider.warn(`{code: 0, error: "Status '${status}' provided for ${list.length} events"}`);
-        this.handleOtherResponse(list);
+        this.config.loggerProvider.warn(
+          `{code: ${res.statusCode}, error: "Status '${status}' provided for ${list.length} events"}`,
+        );
+        this.handleOtherResponse(list, res.statusCode);
         break;
       }
     }
@@ -493,7 +495,7 @@ export class Destination implements DestinationPlugin {
       this.config.loggerProvider.warn(getResponseBodyString(res));
     }
 
-    const tryable = this.removeEventsExceedFlushMaxRetries(retry);
+    const tryable = this.removeEventsExceedFlushMaxRetries(retry, res.statusCode);
     this.scheduleEvents(tryable);
   }
 
@@ -508,7 +510,7 @@ export class Destination implements DestinationPlugin {
 
     this.config.flushQueueSize /= 2;
 
-    const tryable = this.removeEventsExceedFlushMaxRetries(list);
+    const tryable = this.removeEventsExceedFlushMaxRetries(list, res.statusCode);
     this.scheduleEvents(tryable);
   }
 
@@ -539,21 +541,21 @@ export class Destination implements DestinationPlugin {
       this.config.loggerProvider.warn(getResponseBodyString(res));
     }
 
-    const tryable = this.removeEventsExceedFlushMaxRetries(retry);
+    const tryable = this.removeEventsExceedFlushMaxRetries(retry, res.statusCode);
     this.scheduleEvents(tryable);
   }
 
-  handleOtherResponse(list: Context[]) {
+  handleOtherResponse(list: Context[], statusCode?: number) {
     const later = list.map((context) => {
       context.timeout = context.attempts * this.retryTimeout;
       return context;
     });
 
-    const tryable = this.removeEventsExceedFlushMaxRetries(later);
+    const tryable = this.removeEventsExceedFlushMaxRetries(later, statusCode);
     this.scheduleEvents(tryable);
   }
 
-  fulfillRequest(list: Context[], code: number, message: string) {
+  fulfillRequest(list: Context[], code: number, message: string, lastHttpStatusCode?: number) {
     // Record diagnostics for dropped events (non-success status codes)
     if (!isSuccessStatusCode(code)) {
       this.diagnosticsClient?.increment('analytics.events.dropped', list.length);
@@ -567,7 +569,13 @@ export class Destination implements DestinationPlugin {
       this.diagnosticsClient?.increment('analytics.events.sent', list.length);
     }
     this.removeEvents(list);
-    list.forEach((context) => context.callback(buildResult(context.event, code, message)));
+    list.forEach((context) => {
+      const result = buildResult(context.event, code, message);
+      if (lastHttpStatusCode !== undefined) {
+        result.lastHttpStatusCode = lastHttpStatusCode;
+      }
+      context.callback(result);
+    });
   }
 
   /**
