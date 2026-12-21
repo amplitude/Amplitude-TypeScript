@@ -18,6 +18,7 @@ export {
   type PrivacyConfig,
   type RecordLogLevel,
   type RecordLogOptions,
+  type QualityProfile,
 } from './session-replay-config';
 export { LogLevel } from './session-replay-config';
 

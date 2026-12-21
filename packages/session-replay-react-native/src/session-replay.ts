@@ -3,7 +3,9 @@
 import { NativeEventEmitter, type EmitterSubscription } from 'react-native';
 import { NativeSessionReplay, type NativeSessionReplayConfig } from './native-module';
 import {
+  DEFAULT_QUALITY,
   getDefaultConfig,
+  type QualityProfile,
   RecordLogLevel,
   SessionReplayConfig,
   SessionReplayConfigInternal,
@@ -12,6 +14,30 @@ import { createSessionReplayLogger } from './logger';
 import { VERSION } from './version';
 
 type ResolvedSessionReplayConfig = Required<SessionReplayConfigInternal>;
+
+const QUALITY_PROFILES: readonly QualityProfile[] = ['low', 'medium', 'high', 'auto'];
+
+/**
+ * Validate the capture quality before it crosses the native bridge.
+ * `getDefaultConfig()` supplies `DEFAULT_QUALITY`, but an explicit
+ * `quality: undefined` in the user's config still overwrites it in the merge,
+ * so `undefined` and `null` fall back to the default here. Values outside
+ * `QualityProfile` (possible from untyped JS) are logged and fall back too.
+ */
+function resolveQuality(quality: unknown): QualityProfile {
+  if (quality === undefined || quality === null) {
+    return DEFAULT_QUALITY;
+  }
+  if (typeof quality === 'string' && (QUALITY_PROFILES as readonly string[]).includes(quality)) {
+    return quality as QualityProfile;
+  }
+  logger.warn(
+    `Unknown session replay quality ${JSON.stringify(quality)}; expected one of ${QUALITY_PROFILES.join(
+      ', ',
+    )}. Falling back to '${DEFAULT_QUALITY}'.`,
+  );
+  return DEFAULT_QUALITY;
+}
 
 /**
  * Translates the public `SessionReplayConfig` into the internal shape by
@@ -296,13 +322,15 @@ function nativeConfig(config: ResolvedSessionReplayConfig): NativeSessionReplayC
   // `undefined` (no user value and no baked-in default), so fall back to
   // `'medium'`. Strip `privacyConfig` from the spread because the native bridge
   // only takes a flat `maskLevel` string.
-  const { privacyConfig, sessionId, ...rest } = config;
+  // `quality` is validated here too; see `resolveQuality()`.
+  const { privacyConfig, sessionId, quality, ...rest } = config;
   const resolvedMaskLevel: NativeSessionReplayConfig['maskLevel'] = privacyConfig.maskLevel ?? 'medium';
   return {
     ...rest,
     logLevel: rest.logLevel as NativeSessionReplayConfig['logLevel'],
     // TODO(SDKRN-15): Migrate native bridge to accept the full privacyConfig object instead of a flat maskLevel string.
     maskLevel: resolvedMaskLevel,
+    quality: resolveQuality(quality),
     customSessionId: toNativeSessionId(sessionId),
   };
 }

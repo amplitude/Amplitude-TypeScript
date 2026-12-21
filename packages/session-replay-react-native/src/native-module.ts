@@ -38,6 +38,11 @@ export interface NativeSessionReplayConfig {
   logLevel: 0 | 1 | 2 | 3 | 4;
   /** Level of masking applied to sensitive content in recordings */
   maskLevel: 'light' | 'medium' | 'conservative';
+  /**
+   * Capture quality profile. Always sent, defaulting to `'high'`.
+   * iOS maps it to `QualityProfile`; Android ignores it.
+   */
+  quality: 'low' | 'medium' | 'high' | 'auto';
   /** Whether the user has opted out of session replay recording */
   optOut: boolean;
   /** Sample rate for session replay (0.0 to 1.0) determining recording frequency */
