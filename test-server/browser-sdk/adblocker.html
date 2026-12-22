@@ -5,39 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Ad blocker check · Amplitude Browser SDK</title>
     <style>
-      body {
-        margin: 0 auto;
-        max-width: 740px;
-        padding: 36px 20px;
-        background: #f6f8fc;
-        color: #17243d;
-        font: 16px/1.5 system-ui, sans-serif;
-      }
-      h1 { font-size: 1.85rem; margin: 6px 0; }
-      h2 { font-size: 1.1rem; margin: 24px 0 8px; }
-      p { margin: 6px 0 16px; color: #485974; }
-      small { color: #2652b3; font-weight: 650; }
-      button {
-        font: inherit;
-        font-weight: 600;
-        color: white;
-        background: #2354c4;
-        border: 1px solid #2354c4;
-        border-radius: 8px;
-        padding: 9px 16px;
-        cursor: pointer;
-      }
-      button:enabled:hover { filter: brightness(.94); }
-      button:disabled { opacity: .6; cursor: default; }
-      section { margin-top: 20px; padding: 18px; background: white; border: 1px solid #d4deef; border-radius: 12px; }
-      section h2 { margin: 0; }
-      code, pre { font: 14px/1.6 ui-monospace, monospace; overflow-wrap: anywhere; }
-      pre { background: #16243e; color: #e9f1ff; padding: 16px; border-radius: 8px; overflow-x: auto; }
-      #result { margin: 8px 0 0; padding: 0; background: none; color: #364966; white-space: pre-wrap; }
+      body { max-width: 740px; margin: 2rem auto; padding: 0 1rem; font: 16px/1.5 system-ui, sans-serif; }
+      h2 { font-size: 1.1rem; }
+      button { font: inherit; padding: 0.4rem 1rem; }
+      pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: #f6f8fc; }
     </style>
   </head>
   <body>
-    <small>Amplitude Browser SDK · Local test</small>
     <h1>Ad blocker check</h1>
     <p>
       Send an <code>Ad Blocker Test</code> event to the Amplitude project configured in
@@ -58,17 +32,10 @@
       A zero on every attempt can also mean a network failure. Check the Network panel to confirm
       whether the browser blocked the request.
     </p>
-    <h2>Check the attempt history</h2>
     <p>
-      After retries run out, <code>result.code</code> is always 500. Only
-      <code>statusCodesFromAttempts</code> shows the individual attempts, including the last one.
-      Successful uploads omit this field.
+      When retries run out, <code>code</code> is 500 and <code>statusCodesFromAttempts</code>
+      lists every attempt, including the last. Successful uploads omit this field.
     </p>
-    <pre><code>const result = await amplitude.track('Ad Blocker Test').promise;
-const codes = result.statusCodesFromAttempts;
-if (codes?.length &amp;&amp; codes.every(code =&gt; code === 0)) {
-  console.warn('Possible ad blocker or network failure');
-}</code></pre>
     <script type="module">
       import * as amplitude from '@amplitude/analytics-browser';
 

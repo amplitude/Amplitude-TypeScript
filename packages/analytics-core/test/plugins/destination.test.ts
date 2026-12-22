@@ -1939,14 +1939,13 @@ describe('destination', () => {
       const transportProvider = new Http();
       const destination = new Destination();
       destination.retryTimeout = 10;
-      const warn = jest.fn();
       const config = {
         ...useDefaultConfig(),
         flushQueueSize: 2,
         flushIntervalMillis: 500,
-        loggerProvider: { ...getMockLogger(), warn },
         transportProvider,
       };
+      const warn = jest.spyOn(config.loggerProvider, 'warn');
       await destination.setup(config);
       const results = await Promise.all([
         destination.execute({
