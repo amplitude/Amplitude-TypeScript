@@ -44,6 +44,34 @@ Session Replay does not capture anything until a valid session id is set — a
 positive number or a non-empty string. Until then the SDK stays configured but
 idle, even after `start()`.
 
+### Capture quality (iOS only)
+
+`quality` sets how much the iOS SDK captures. Lower profiles capture fewer
+frames per second and smaller, more compressed images, which reduces memory and
+CPU use at the cost of replay fidelity. It defaults to `'high'`.
+
+| Value | Frame rate | Image scale | Max image size |
+| --- | --- | --- | --- |
+| `'high'` (default) | 10 fps | 100% | 1920px |
+| `'medium'` | 4 fps | 75% | 1280px |
+| `'low'` | 1 fps | 50% | 720px |
+
+`'auto'` picks a profile from the device model: `'high'` on A17-class devices
+and newer, `'medium'` on A15/A16-class devices, and `'low'` on older devices.
+Simulators and unrecognized devices resolve to `'high'`.
+
+```js
+await init({
+  apiKey: 'YOUR_API_KEY',
+  sessionId: Date.now(),
+  quality: 'auto',
+});
+```
+
+If you see memory pressure or main-thread hangs on older iPhones, try `'auto'`
+or `'low'`. Android ignores this option. Unknown values log a warning and fall
+back to `'high'`.
+
 To use Amplitude Session Replay with Amplitude Analytics, use the [`@amplitude/plugin-session-replay-react-native`](https://www.npmjs.com/package/@amplitude/plugin-session-replay-react-native) plugin package.
 
 ## Recording status

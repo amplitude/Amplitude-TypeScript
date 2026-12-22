@@ -188,6 +188,80 @@ describe('Session Replay Integration Tests', () => {
     });
   });
 
+  // `quality` is resolved in `nativeConfig()` like `maskLevel`: unset means
+  // `'high'` so existing apps keep their current capture behavior.
+  describe('quality resolution', () => {
+    const runInIsolatedModule = async (
+      config: SessionReplayConfig,
+    ): Promise<{ setupMock: jest.Mock; warnMock: jest.Mock }> => {
+      let setupMock!: jest.Mock;
+      let warnMock!: jest.Mock;
+      let pending!: Promise<void>;
+      jest.isolateModules(() => {
+        const { init: freshInit } = require('../src/index') as typeof import('../src/index');
+        const { NativeModules: freshNativeModules } = require('react-native') as typeof import('react-native');
+        const { createSessionReplayLogger } = require('../src/logger') as typeof import('../src/logger');
+        setupMock = (freshNativeModules as jest.Mocked<typeof NativeModules>).AMPNativeSessionReplay.setup;
+        warnMock = createSessionReplayLogger().warn as jest.Mock;
+        warnMock.mockClear();
+        pending = freshInit(config);
+      });
+      await pending;
+      return { setupMock, warnMock };
+    };
+
+    it('defaults to `high` when `quality` is not set', async () => {
+      const { setupMock, warnMock } = await runInIsolatedModule({ apiKey: 'test-api-key' });
+
+      expect(setupMock).toHaveBeenCalledWith(expect.objectContaining({ quality: 'high' }));
+      expect(warnMock).not.toHaveBeenCalled();
+    });
+
+    it('defaults to `high` when `quality` is explicitly undefined', async () => {
+      const { setupMock } = await runInIsolatedModule({ apiKey: 'test-api-key', quality: undefined });
+
+      expect(setupMock).toHaveBeenCalledWith(expect.objectContaining({ quality: 'high' }));
+    });
+
+    it.each(['low', 'medium', 'high', 'auto'] as const)('forwards quality %p to the native module', async (quality) => {
+      const { setupMock, warnMock } = await runInIsolatedModule({ apiKey: 'test-api-key', quality });
+
+      expect(setupMock).toHaveBeenCalledWith(expect.objectContaining({ quality }));
+      expect(warnMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['ultra', 'LOW', '', 3])('warns and falls back to `high` for an invalid quality %p', async (quality) => {
+      const { setupMock, warnMock } = await runInIsolatedModule({
+        apiKey: 'test-api-key',
+        // Simulates an untyped JS caller passing a value outside `QualityProfile`.
+        quality: quality as unknown as SessionReplayConfig['quality'],
+      });
+
+      expect(setupMock).toHaveBeenCalledWith(expect.objectContaining({ quality: 'high' }));
+      expect(warnMock).toHaveBeenCalledWith(expect.stringContaining('Unknown session replay quality'));
+    });
+
+    it('falls back to `high` without a warning for a null quality', async () => {
+      const { setupMock, warnMock } = await runInIsolatedModule({
+        apiKey: 'test-api-key',
+        quality: null as unknown as SessionReplayConfig['quality'],
+      });
+
+      expect(setupMock).toHaveBeenCalledWith(expect.objectContaining({ quality: 'high' }));
+      expect(warnMock).not.toHaveBeenCalled();
+    });
+
+    it('resolves quality independently of maskLevel', async () => {
+      const { setupMock } = await runInIsolatedModule({
+        apiKey: 'test-api-key',
+        quality: 'low',
+        privacyConfig: { maskLevel: 'conservative' },
+      });
+
+      expect(setupMock).toHaveBeenCalledWith(expect.objectContaining({ quality: 'low', maskLevel: 'conservative' }));
+    });
+  });
+
   describe('custom session ID', () => {
     const CUSTOM_ID = '550e8400-e29b-41d4-a716-446655440000';
 

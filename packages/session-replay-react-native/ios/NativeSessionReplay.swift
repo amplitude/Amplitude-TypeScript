@@ -93,6 +93,9 @@ class NativeSessionReplay: RCTEventEmitter {
         let deviceId = config["deviceId"] as? String
         let createdLogger = OSLogger(logLevel: LogLevel(rawValue: logLevel) ?? .warn)
         logger = createdLogger
+        // Optional for compatibility: a missing value means the SDK default (.high).
+        let qualityString = config["quality"] as? String
+        let quality = QualityProfile.fromString(qualityString, logger: createdLogger)
         
         createdLogger.log(message:
             """
@@ -105,6 +108,7 @@ class NativeSessionReplay: RCTEventEmitter {
             Enable Remote Config: \(enableRemoteConfig)
             Log Level: \(logLevel)
             Mask Level: \(maskLevel)
+            Quality: \(qualityString ?? "nil")
             Opt Out: \(optOut)
             """
         )
@@ -118,6 +122,7 @@ class NativeSessionReplay: RCTEventEmitter {
             sessionId: -1,
             optOut: optOut,
             sampleRate: Float(truncating: sampleRate),
+            quality: quality,
             logger: createdLogger,
             serverZone: serverZone == "EU" ? .EU : .US,
             maskLevel: .fromString(maskLevel),
@@ -126,6 +131,8 @@ class NativeSessionReplay: RCTEventEmitter {
         )
 
         sessionReplay?.customSessionId = customSessionId
+        // Log what the SDK actually uses: 'auto' resolves per device model here.
+        createdLogger.log(message: "Resolved quality: \((sessionReplay?.quality ?? quality).name)")
         attachUiChangeReceiver()
 
         resolve(nil)
@@ -279,6 +286,43 @@ extension MaskLevel {
             return .conservative
         default:
             return .medium
+        }
+    }
+}
+
+extension QualityProfile {
+    /// Maps the JS `quality` option. `nil` (not sent) and unknown values fall
+    /// back to `.high`, the SDK default; unknown values also log a warning.
+    static func fromString(_ input: String?, logger: CoreLogger?) -> QualityProfile {
+        guard let input = input else {
+            return .high
+        }
+        switch input.lowercased() {
+        case "low":
+            return .low
+        case "medium":
+            return .medium
+        case "high":
+            return .high
+        case "auto":
+            return QualityProfile.automatic
+        default:
+            logger?.warn(message: "Unknown quality '\(input)'; expected low, medium, high or auto. Using high.")
+            return .high
+        }
+    }
+
+    /// Case name for logs: string interpolation of an @objc enum prints only its type name.
+    var name: String {
+        switch self {
+        case .low:
+            return "low"
+        case .medium:
+            return "medium"
+        case .high:
+            return "high"
+        @unknown default:
+            return "unknown(\(rawValue))"
         }
     }
 }
