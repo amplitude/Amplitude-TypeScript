@@ -89,6 +89,25 @@ describe('createEventsManager', () => {
   });
 
   describe('sendStoredEvents', () => {
+    test.each([true, false])('respects opt-out before or during a read (initial: %s)', async (initial) => {
+      let optOut = initial;
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([
+        { events: [mockEventString], sequenceId: 1, sessionId: 123 },
+      ]);
+      const manager = await createEventsManager({
+        config,
+        type: 'replay',
+        storeType: 'idb',
+        shouldOptOut: () => optOut,
+      });
+      const recovery = manager.sendStoredEvents({ deviceId: 'current-device' });
+      optOut = true;
+      await recovery;
+      expect(mockIDBStore.getSequencesToSend).toHaveBeenCalledTimes(initial ? 0 : 1);
+      expect(manager.trackDestination.sendEventsList).not.toHaveBeenCalled();
+      expect(mockIDBStore.cleanUpSessionEventsStore).not.toHaveBeenCalled();
+    });
+
     test('should read events from storage and send them', async () => {
       (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([
         { events: [mockEventString], sequenceId: 1, sessionId: 123 },
@@ -831,6 +850,31 @@ describe('createEventsManager', () => {
       );
     });
 
+    test.each([true, false])('still switches stores after opt-out (initial: %s)', async (initial) => {
+      let optOut = initial;
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([
+        { events: [mockEventString], sequenceId: 1, sessionId: 123 },
+      ]);
+      (mockIDBStore.addEventToCurrentSequence as jest.Mock).mockResolvedValue(undefined);
+      const manager = await createEventsManager({
+        config,
+        type: 'replay',
+        storeType: 'idb',
+        shouldOptOut: () => optOut,
+      });
+      const event = { event: { type: 'replay' as const, data: mockEventString }, sessionId: 123, deviceId: 'device' };
+      manager.addEvent(event);
+      capturedOnPersistentFailure?.();
+      optOut = true;
+      await Promise.resolve();
+      expect(mockIDBStore.getSequencesToSend).toHaveBeenCalledTimes(initial ? 0 : 1);
+      expect(manager.trackDestination.sendEventsList).not.toHaveBeenCalled();
+      expect(mockIDBStore.cleanUpSessionEventsStore).not.toHaveBeenCalled();
+      optOut = false;
+      manager.addEvent(event);
+      expect(mockIDBStore.addEventToCurrentSequence).toHaveBeenCalledTimes(1);
+    });
+
     test('drains and sends pending IDB sequences when falling back', async () => {
       (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValueOnce([
         { events: [mockEventString], sequenceId: 1, sessionId: 123 },
@@ -867,6 +911,54 @@ describe('createEventsManager', () => {
       expect(trackDestinationInstance.sendEventsList).toHaveBeenCalledWith(
         expect.objectContaining({ sessionId: 99, deviceId: 'original-device' }),
       );
+    });
+
+    test.each(['split', 'flush'])(
+      'settles a pending IDB %s against its original store after fallback',
+      async (operation) => {
+        const batch = { events: [mockEventString], sequenceId: 7, sessionId: 123 };
+        (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([]);
+        (mockIDBStore.addEventToCurrentSequence as jest.Mock).mockResolvedValue(batch);
+        (mockIDBStore.storeCurrentSequence as jest.Mock).mockResolvedValue(batch);
+        const manager = await createEventsManager<'replay'>({ config, type: 'replay', storeType: 'idb' });
+        const context = { sessionId: 123, deviceId: 'device' };
+        if (operation === 'split') {
+          manager.addEvent({ ...context, event: { type: 'replay', data: mockEventString } });
+        } else {
+          manager.sendCurrentSequenceEvents(context);
+        }
+        // Change stores before the pending operation's promise callback runs.
+        capturedOnPersistentFailure?.();
+        await Promise.resolve();
+
+        const send = manager.trackDestination.sendEventsList as jest.Mock;
+        expect(send).toHaveBeenCalledTimes(1);
+        const { onComplete, onRetryExhausted } = send.mock.calls[0][0];
+        await onComplete();
+        await onRetryExhausted();
+        expect(mockIDBStore.cleanUpSessionEventsStore).toHaveBeenCalledWith(123, 7);
+        expect(mockIDBStore.markRetryExhausted).toHaveBeenCalledWith(123, 7);
+      },
+    );
+
+    test('cleans up a gated IDB split against its original store after fallback', async () => {
+      (mockIDBStore.getSequencesToSend as jest.Mock).mockResolvedValue([]);
+      (mockIDBStore.addEventToCurrentSequence as jest.Mock).mockResolvedValue({
+        events: [mockEventString],
+        sequenceId: 7,
+        sessionId: 123,
+      });
+      const manager = await createEventsManager<'replay'>({
+        config,
+        type: 'replay',
+        storeType: 'idb',
+        getSendDecision: () => 'hold',
+      });
+      manager.addEvent({ sessionId: 123, deviceId: 'device', event: { type: 'replay', data: mockEventString } });
+      capturedOnPersistentFailure?.();
+      await Promise.resolve();
+      expect(mockIDBStore.cleanUpSessionEventsStore).toHaveBeenCalledWith(123, 7);
+      expect(manager.trackDestination.sendEventsList).not.toHaveBeenCalled();
     });
 
     test('a batch sent before the fallback still cleans up its IDB record, not a memory-store one', async () => {

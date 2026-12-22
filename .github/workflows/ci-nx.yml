@@ -66,7 +66,7 @@ jobs:
           path: .nx/cache
           key: nx-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'nx.json') }}
 
-      - uses: daniel-statsig/size-limit-action@710d41ebc34634c011e8a91fe165d6ff49536a74 # v1
+      - uses: amplitude/size-limit-action@4e1edb0640c038931ec24aac3032316ba8c69dd4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           package_manager: pnpm
@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22.x, 24.x, 26.x]
+        node-version: [22.x, 24.x, '^26.15.1']
         os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     

@@ -18,6 +18,49 @@ export interface PrivacyConfig {
 }
 
 /**
+ * Console level shown in the replay's console panel. `'error'`, `'warn'` and
+ * `'log'` are the common levels; any other string (for example `'info'` or
+ * `'debug'`) is forwarded as-is.
+ */
+export type RecordLogLevel = 'error' | 'warn' | 'log' | (string & Record<never, never>);
+
+/**
+ * Limits applied by the native SDK to logs passed to `recordLog`.
+ */
+export interface RecordLogOptions {
+  /**
+   * Maximum number of logs recorded per session.
+   * @default 1000 (native SDK default)
+   */
+  logCountThreshold?: number;
+
+  /**
+   * Maximum message length in characters; longer messages are truncated.
+   * @default 2000 (native SDK default)
+   */
+  maxMessageLength?: number;
+}
+
+/**
+ * Capture quality profile for session replay. **iOS only**: Android ignores
+ * this option.
+ *
+ * Lower profiles capture fewer frames per second and smaller, more compressed
+ * images, which uses less memory and CPU at the cost of replay fidelity.
+ *
+ * - `high`: 10 fps, full-resolution images (max 1920px). The default.
+ * - `medium`: 4 fps, images scaled to 75% (max 1280px).
+ * - `low`: 1 fps, images scaled to 50% (max 720px).
+ * - `auto`: pick a profile from the device model: `high` on A17-class devices
+ *   and newer, `medium` on A15/A16-class devices, `low` on older devices.
+ *   Simulators and unrecognized devices resolve to `high`.
+ */
+export type QualityProfile = 'low' | 'medium' | 'high' | 'auto';
+
+/** Capture quality used when `quality` is not set, or is set to an unknown value. */
+export const DEFAULT_QUALITY: QualityProfile = 'high';
+
+/**
  * Configuration for Session Replay React Native SDK
  */
 export interface SessionReplayConfig {
@@ -61,6 +104,15 @@ export interface SessionReplayConfig {
   privacyConfig?: PrivacyConfig;
 
   /**
+   * Capture quality profile. **iOS only**; ignored on Android.
+   * Use `'auto'` or `'low'` to reduce memory and CPU use on older iPhones.
+   * When omitted it resolves to `'high'` at the native boundary.
+   * @default 'high'
+   * @see QualityProfile
+   */
+  quality?: QualityProfile;
+
+  /**
    * Whether to opt out of session replay collection
    * @default false
    */
@@ -88,6 +140,12 @@ export interface SessionReplayConfig {
    * @default -1
    */
   sessionId?: string | number;
+
+  /**
+   * Limits for logs recorded with `recordLog`. Omitted fields use the native SDK defaults.
+   * @default {}
+   */
+  recordLogOptions?: RecordLogOptions;
 }
 
 /**
@@ -112,9 +170,12 @@ export const getDefaultConfig: () => Required<Omit<SessionReplayConfigInternal, 
     // Baking it in here would make the deprecated top-level `maskLevel`
     // unreachable through the `?? 'medium'` fallback (silent privacy downgrade).
     privacyConfig: {},
+    quality: DEFAULT_QUALITY,
     sampleRate: 0,
     serverZone: 'US',
     sessionId: -1,
+    // Native SDKs own the defaults; only user-supplied limits cross the bridge.
+    recordLogOptions: {},
   };
 };
 export { LogLevel };

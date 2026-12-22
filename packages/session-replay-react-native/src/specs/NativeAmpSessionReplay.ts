@@ -25,6 +25,9 @@ export interface Spec extends TurboModule {
   stop(): Promise<void>;
   flush(): Promise<void>;
   teardown(): Promise<void>;
+  // Fire-and-forget: void methods are dispatched asynchronously on both
+  // architectures, so JS never waits on the bridge for a log line.
+  recordLog(level: string, message: string, timestamp: number): void;
 }
 
 // Use non-enforcing `get` (returns null when the native module isn't linked)

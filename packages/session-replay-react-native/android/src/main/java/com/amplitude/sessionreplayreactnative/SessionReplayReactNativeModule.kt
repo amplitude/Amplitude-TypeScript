@@ -3,6 +3,8 @@ package com.amplitude.sessionreplayreactnative
 import com.amplitude.android.sessionreplay.SessionReplay
 import com.amplitude.android.sessionreplay.config.MaskLevel
 import com.amplitude.android.sessionreplay.config.PrivacyConfig
+import com.amplitude.android.sessionreplay.config.RecordLogLevel
+import com.amplitude.android.sessionreplay.config.RecordLogOptions
 import com.amplitude.common.Logger
 import com.amplitude.common.android.LogcatLogger
 import com.amplitude.core.ServerZone
@@ -11,6 +13,8 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
+import java.util.concurrent.atomic.AtomicBoolean
 import com.facebook.react.modules.core.DeviceEventManagerModule
 
 // `@ReactMethod` is required on the legacy architecture and ignored on the new
@@ -26,10 +30,12 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
     val enableRemoteConfig: Boolean,
     val optOut: Boolean,
     val maskLevel: MaskLevel,
+    val recordLogOptions: RecordLogOptions,
   )
 
   // Never hold the UI-event state monitor while calling into the SDK.
   private val lifecycleLock = Any()
+  private val hasReportedRecordLogFailure = AtomicBoolean(false)
   @Volatile private var sessionReplay: SessionReplay? = null
   private var nativeConfig: NativeConfig? = null
   @Volatile private var shouldStart = false
@@ -129,6 +135,7 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
         enableRemoteConfig = enableRemoteConfig,
         optOut = optOut,
         maskLevel = maskLevel,
+        recordLogOptions = recordLogOptions(config.getMapOrNull("recordLogOptions")),
       )
       rebootSessionReplay(updatedConfig)
       nativeConfig = updatedConfig
@@ -250,6 +257,18 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
     }
   }
 
+  @ReactMethod
+  override fun recordLog(level: String, message: String, timestamp: Double) {
+    try {
+      sessionReplay?.recordLog(recordLogLevel(level), message, timestamp.toLong())
+    } catch (e: Exception) {
+      // A void method has no promise to reject; an escaping exception would crash the app.
+      if (hasReportedRecordLogFailure.compareAndSet(false, true)) {
+        LogcatLogger.logger.error("recordLog failed; further failures are not reported: ${e.message}")
+      }
+    }
+  }
+
   override fun invalidate() = synchronized(lifecycleLock) {
     synchronized(this) {
       invalidated = true
@@ -273,6 +292,7 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
     synchronized(this) { uiChangeReceiver = if (nextSessionReplay == null) null else receiver }
     sessionReplay?.shutdown()
     sessionReplay = nextSessionReplay
+    hasReportedRecordLogFailure.set(false)
   }
 
   private fun createSessionReplay(config: NativeConfig, receiver: Any): SessionReplay {
@@ -292,6 +312,7 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
       autoStart = false,
       privacyConfig = PrivacyConfig(maskLevel = config.maskLevel),
       uiChangeCallback = { emitUiChange(receiver) },
+      recordLogOptions = config.recordLogOptions,
     )
     sessionReplay.setCustomSessionId(config.customSessionId)
     return sessionReplay
@@ -299,5 +320,24 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
 
   companion object {
     const val NAME = "AMPNativeSessionReplay"
+
+    private fun recordLogLevel(level: String): RecordLogLevel = when (level) {
+      "error" -> RecordLogLevel.Error
+      "warn" -> RecordLogLevel.Warn
+      "log" -> RecordLogLevel.Log
+      else -> RecordLogLevel(level)
+    }
+
+    // Only user-supplied limits override the SDK defaults.
+    private fun recordLogOptions(options: ReadableMap?): RecordLogOptions {
+      fun intOrNull(key: String) = if (options?.hasKey(key) == true && options.getType(key) == ReadableType.Number) options.getDouble(key).toInt() else null
+      return RecordLogOptions {
+        intOrNull("logCountThreshold")?.let { logCountThreshold = it }
+        intOrNull("maxMessageLength")?.let { maxMessageLength = it }
+      }
+    }
+
+    private fun ReadableMap.getMapOrNull(key: String): ReadableMap? =
+      if (hasKey(key) && !isNull(key)) getMap(key) else null
   }
 }

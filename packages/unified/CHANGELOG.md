@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.3.7](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.3.6...@amplitude/unified@1.3.7) (2026-12-21)
+
+**Note:** Version bump only for package @amplitude/unified
+
+
+
+
+
 ## [1.3.6](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/unified@1.3.5...@amplitude/unified@1.3.6) (2026-12-14)
 
 **Note:** Version bump only for package @amplitude/unified

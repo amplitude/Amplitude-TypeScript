@@ -26,13 +26,17 @@ export const getBodyMaskingLists = (
   if (typeof config === 'object' && config !== null) {
     return {
       allowlist: config.allowlist ?? [],
-      excludelist: config.excludelist || config.blocklist || [],
+      excludelist: config.excludelist?.length ? config.excludelist : config.blocklist ?? [],
     };
   }
   return { allowlist: [], excludelist: [] };
 };
 
-export const applyBodyMasking = (serialized: string, allowlist: string[], excludelist: string[]): string => {
+export const applyBodyMasking = (
+  serialized: string,
+  allowlist: string[],
+  excludelist: string[],
+): string | undefined => {
   if (allowlist.length === 0 && excludelist.length === 0) {
     return serialized;
   }
@@ -41,10 +45,11 @@ export const applyBodyMasking = (serialized: string, allowlist: string[], exclud
 
   try {
     const json = JSON.parse(serialized) as Record<string, unknown>;
+    if (json === null || typeof json !== 'object') return undefined;
     pruneJson(json, effectiveAllowlist, excludelist);
     return JSON.stringify(json);
   } catch {
-    return serialized;
+    return undefined;
   }
 };
 
@@ -53,8 +58,8 @@ export const captureSerializedBody = (
   config: BodyCaptureRuleConfig | undefined,
   maxBytes: number,
   truncate: (value: string, max: number) => { value: string; truncated: boolean },
-): { value: string; truncated: boolean } => {
+): { value: string; truncated: boolean } | undefined => {
   const { allowlist, excludelist } = getBodyMaskingLists(config);
   const masked = applyBodyMasking(serialized, allowlist, excludelist);
-  return truncate(masked, maxBytes);
+  return masked === undefined ? undefined : truncate(masked, maxBytes);
 };

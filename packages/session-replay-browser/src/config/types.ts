@@ -133,6 +133,17 @@ export type SessionReplayFetchConfigHandler = (request: FetchConfigRequest) => P
 export interface CrossOriginIframesConfig {
   enabled: boolean;
   /**
+   * Exact HTTP(S) origins of direct parents this frame may send recordings to.
+   * Use serialized origins (e.g. `https://app.example.com`, no trailing slash).
+   * Omitted allows any parent for compatibility; an empty array allows none.
+   */
+  allowedParentOrigins?: readonly string[];
+  /**
+   * Exact HTTP(S) origins of direct children whose relayed events may be recorded.
+   * Omitted allows any embedded frame to participate; an empty array allows none.
+   */
+  allowedChildOrigins?: readonly string[];
+  /**
    * When true (default), the parent SDK sends start/stop signals to child iframes via
    * postMessage, keeping their recording lifecycle in sync with the parent.
    *
@@ -140,10 +151,10 @@ export interface CrossOriginIframesConfig {
    * so the parent's privacy config (mask levels, block selectors) does NOT automatically
    * apply inside the iframe. Privacy settings must be configured independently on the child page.
    *
-   * **Third-party iframes:** Cannot capture iframes you don't control (e.g. Stripe, Google
-   * Maps) — both parent and child pages must load the SDK with `crossOriginIframes.enabled: true`.
+   * Both pages must participate to record child content. Coordination does not
+   * restrict participation: configure the origin lists on each page.
    *
-   * Set to `false` to skip coordination and manage the child recording lifecycle yourself.
+   * Set to `false` to manage the child lifecycle yourself. Origin checks still apply.
    * @defaultValue true
    */
   coordinateChildren?: boolean;

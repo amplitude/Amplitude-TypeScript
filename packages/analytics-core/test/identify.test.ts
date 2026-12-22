@@ -177,6 +177,16 @@ describe('Identify class', () => {
     expect(identify.getUserProperties()).toStrictEqual(expectedProperties);
   });
 
+  test('should not allow to set a key to an array containing null', () => {
+    const identify = new Identify();
+    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+    // @ts-ignore bypassing ts rules to test unexpected input
+    identify.set('PROPERTY_NAME', ['item1', null]);
+    const expectedProperties = {};
+
+    expect(identify.getUserProperties()).toStrictEqual(expectedProperties);
+  });
+
   test('should not allow to set a key to undefined', () => {
     const identify = new Identify();
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment

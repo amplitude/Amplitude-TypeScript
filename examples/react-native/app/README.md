@@ -8,7 +8,7 @@ This is a minimal [**React Native**](https://reactnative.dev) example that exerc
 - **Node `>=22`** (repo default is Node 24; CI also checks Node 22) — check: `node -v`
 - **[pnpm](https://pnpm.io/installation)** — check: `pnpm -v`
 - **Xcode + iOS Simulator** (for iOS) — check: `xcodebuild -version && xcrun simctl list devices iOS available | head`
-- **Ruby 3.2.x** and Bundler — used for CocoaPods. Matches CI. macOS system Ruby (2.6) hits an `activesupport` `Logger` load-order bug, and Ruby 4.x is too new for the pinned cocoapods (`< 1.15`). Install with `brew install ruby@3.2`. **brew's `ruby@3.2` is keg-only** — installing it does NOT put it on your PATH automatically. You must export PATH in every shell that runs `bundle`/`pod` commands, or add the export to `~/.zshrc` to make it persistent. See [Setup](#setup) step 3 for the exact commands. Check: `ruby -v` (expect `3.2.x`) and `bundle -v`.
+- **Ruby 3.2 or later and Bundler 4.1.2** for CocoaPods. CI uses Ruby 3.2. The Gemfile uses Bundler’s `override` directive to select ActiveSupport 8.0. If you use Homebrew’s `ruby@3.2`, follow step 3 to add it to your PATH in each shell.
 - **UTF-8 locale** in the shell that runs `pod install`: `export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8`. Without it, cocoapods 1.14.3 crashes with `Unicode Normalization not appropriate for ASCII-8BIT`. Check: `echo "$LANG"` (expect a `*.UTF-8` value).
 - **Android SDK** (for Android) — see [React Native environment setup](https://reactnative.dev/docs/environment-setup). Check: `echo "$ANDROID_SDK_ROOT"` and `adb --version`.
 
@@ -33,7 +33,8 @@ export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 ruby -v       # expect 3.2.x  (if 2.6, the export above didn't take effect in this shell)
 which ruby    # expect /opt/homebrew/opt/ruby@3.2/bin/ruby
 
-# 4. Install CocoaPods for iOS
+# 4. Install the locked Bundler version and CocoaPods for iOS
+gem install bundler -v 4.1.2
 cd examples/react-native/app/ios
 bundle install
 bundle exec pod install
@@ -129,13 +130,9 @@ ruby -v      # must be 3.2.x
 
 The export only applies to the shell where you ran it. To persist across shells, add it to `~/.zshrc`.
 
-### `bundle` fails with `Could not find 'bundler' (4.0.9)`
+### Bundler cannot find version 4.1.2 or recognize `override`
 
-You're running `/usr/bin/bundle` (system Ruby 2.6's bundler), which doesn't have the bundler version that `Gemfile.lock` requires. Same fix: put `ruby@3.2` on PATH first (see above), then `which bundle` should resolve to `/opt/homebrew/opt/ruby@3.2/bin/bundle`.
-
-### `bundle exec pod install` fails with `uninitialized constant ActiveSupport::LoggerThreadSafeLevel::Logger`
-
-You're on Ruby 2.6 (macOS system Ruby). `activesupport` 6.1.7.x has a `Logger` constant load-order bug on Ruby 2.6 that's fixed on 2.7+. Switch to Ruby 3.2 as above, then remove `vendor/bundle` and `Gemfile.lock` and re-run `bundle install`.
+Check `ruby -v` and `which bundle`. With Ruby 3.2 or later on PATH, run `gem install bundler -v 4.1.2`, then `bundle _4.1.2_ install` in the example directory. Keep the checked-in lockfile.
 
 ### `bundle exec pod install` fails with `cannot load such file -- kconv`
 

@@ -72,4 +72,10 @@ describe('isValidProperties', () => {
   test('should return false for undefined value', () => {
     expect(isValidProperties('key', undefined)).toBe(false);
   });
+
+  test('should return false for null value in array', () => {
+    expect(isValidProperties('key', [null])).toBe(false);
+    expect(isValidProperties('key', ['item1', null])).toBe(false);
+    expect(isValidProperties('key', { nestedKey: ['item1', null] })).toBe(false);
+  });
 });

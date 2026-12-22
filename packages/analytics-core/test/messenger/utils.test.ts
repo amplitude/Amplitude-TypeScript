@@ -23,6 +23,8 @@ describe('asyncLoadScript', () => {
     expect(script).not.toBeNull();
     expect(script.async).toBe(true);
     expect(script.type).toBe('text/javascript');
+    expect(script.hasAttribute('integrity')).toBe(false);
+    expect(script.hasAttribute('crossorigin')).toBe(false);
 
     script.dispatchEvent(new Event('load'));
 
@@ -39,6 +41,23 @@ describe('asyncLoadScript', () => {
       status: false,
       message: 'Failed to load the script https://cdn.example.com/bad.js',
     });
+    expect(script.isConnected).toBe(false);
+  });
+
+  test('should set integrity and anonymous CORS even when an unsigned script already exists', async () => {
+    const url = 'https://cdn.example.com/integrity.js';
+    const existing = document.createElement('script');
+    existing.src = url;
+    document.head.appendChild(existing);
+
+    const integrity = 'sha384-example';
+    const promise = asyncLoadScript(url, integrity);
+    const script = document.querySelector<HTMLScriptElement>(`script[src="${url}"][integrity]`)!;
+    expect(script.getAttribute('integrity')).toBe(integrity);
+    expect(script.crossOrigin).toBe('anonymous');
+
+    script.dispatchEvent(new Event('load'));
+    await expect(promise).resolves.toEqual({ status: true });
   });
 
   test('should resolve immediately if a script with the same src already exists', async () => {

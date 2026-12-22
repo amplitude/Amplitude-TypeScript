@@ -13,11 +13,24 @@ overrides:
   js-yaml@4: ^4.3.2
   '@babel/plugin-transform-modules-systemjs@7': ^7.29.8
   node-forge@1: ^1.4.2
+  ws@6: ^6.2.7
+  ws@7: ^7.5.14
+  ws@8: ^8.23.0
+  lerna@9.0.7>tar: 8.0.4
+  node-gyp@12.4.0>tar: 8.0.4
+  pacote@21.0.1>tar: 8.0.4
+  pacote@21.5.2>tar: 8.0.4
   follow-redirects@1: ^1.16.2
   lerna>nx: ^22.7.10
   lerna>@nx/devkit: ^22.7.10
   fast-xml-parser@4: ^4.5.5
   fast-xml-parser@5: ^5.7.0
+
+patchedDependencies:
+  lerna@9.0.7: 577b038645748a5d98db6bf4c6f6f7d60328b2ef6065231443044891a6997a1b
+  node-gyp@12.4.0: ab07dc3f97b15426d79c3f9fc08531fc289b988d3eea5ba1278f8fb223f2208b
+  pacote@21.0.1: dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75
+  pacote@21.5.2: dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75
 
 importers:
 
@@ -116,7 +129,7 @@ importers:
         version: 6.44.0
       lerna:
         specifier: ^9.0.0
-        version: 9.0.7(@types/node@18.19.130)(supports-color@7.2.0)
+        version: 9.0.7(patch_hash=577b038645748a5d98db6bf4c6f6f7d60328b2ef6065231443044891a6997a1b)(@types/node@18.19.130)(supports-color@7.2.0)
       lint-staged:
         specifier: ^15.2.0
         version: 15.5.2(supports-color@7.2.0)
@@ -128,7 +141,7 @@ importers:
         version: 3.1.14
       nuqs:
         specifier: ^2.10.2
-        version: 2.10.2(react-router-dom@6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-router@6.30.6(react@18.3.1))(react@18.3.1)
+        version: 2.10.2(react-router@7.18.7(@types/react@18.3.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1)
       nx:
         specifier: ^22.7.10
         version: 22.7.12
@@ -144,9 +157,9 @@ importers:
       react-dom:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
-      react-router-dom:
-        specifier: ^6.30.4
-        version: 6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react-router:
+        specifier: ^7.18.3
+        version: 7.18.7(@types/react@18.3.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       rimraf:
         specifier: ^3.0.2
         version: 3.0.2
@@ -156,6 +169,9 @@ importers:
       source-map:
         specifier: ^0.7.4
         version: 0.7.6
+      tar:
+        specifier: 7.5.24
+        version: 7.5.24
       ts-jest:
         specifier: ^29.0.3
         version: 29.4.15(@babel/core@7.29.7(supports-color@7.2.0))(@jest/transform@29.7.0(supports-color@7.2.0))(@jest/types@30.4.1)(babel-jest@29.7.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(esbuild@0.28.2)(jest-util@30.4.1)(jest@29.7.0(@types/node@18.19.130)(supports-color@7.2.0)(ts-node@10.9.2(@types/node@20.5.1)(typescript@4.9.5)))(typescript@4.9.5)
@@ -4030,10 +4046,6 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-
-  '@remix-run/router@1.23.4':
-    resolution: {integrity: sha512-q7j5geK7xs3UJSdm9/iytUNclBnLmYx1EnSeCFXHPeutdqgIMeFeHtUZgS3EhlKxdBEAu8OwtJCwmLrEzpSs7Q==}
-    engines: {node: '>=14.0.0'}
 
   '@rnx-kit/chromium-edge-launcher@1.0.0':
     resolution: {integrity: sha512-lzD84av1ZQhYUS+jsGqJiCMaJO2dn9u+RTT9n9q6D3SaKVwWqv+7AoRKqBu19bkwyE+iFRl1ymr40QS90jVFYg==}
@@ -9003,18 +9015,18 @@ packages:
     resolution: {integrity: sha512-Hwln1VNuGl/6bVwnd0Xdn1e84gT/8T9aYNL+HAKDArLCS7LWjwr7StE30IEYbIkx0Vi3vs+coQxe+SQDbGbbpA==}
     engines: {node: '>=0.10.0'}
 
-  react-router-dom@6.30.6:
-    resolution: {integrity: sha512-0RHKZz7wwffvkU+2MFVT2NnjK44ssLEV+m0CAJaS2Ksmorrwj7WxH00jO0SOCW26/tINUnJHToXblDs33I38YQ==}
-    engines: {node: '>=14.0.0'}
+  react-router@7.18.7:
+    resolution: {integrity: sha512-nXl672FFobymVY/Ywbo0DnlXV/+VXOB5pOslCeuVqoegwwL7sau2yASdyGoWHvPRxAoqUBrAiFZRdli4nT7Wow==}
+    engines: {node: '>=20.0.0'}
     peerDependencies:
-      react: '>=16.8'
-      react-dom: '>=16.8'
-
-  react-router@6.30.6:
-    resolution: {integrity: sha512-5HfK7k5im7LTOB0EqCQmfvy4C13G92Ssj1VTmouTK3AJvyjKTnFuCV0vcMAD/JS+JC4DvDIBRrlAeJIFjh5VWg==}
-    engines: {node: '>=14.0.0'}
-    peerDependencies:
-      react: '>=16.8'
+      '@types/react': '>=18'
+      react: '>=18'
+      react-dom: '>=18'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      react-dom:
+        optional: true
 
   react-shallow-renderer@16.15.0:
     resolution: {integrity: sha512-oScf2FqQ9LFVQgA73vr86xl2NaOIX73rh+YFqcOp68CWj56tSfgtGKrEbyhCj0rSijyG9M1CYprTh39fBi5hzA==}
@@ -9372,6 +9384,9 @@ packages:
   set-blocking@2.0.0:
     resolution: {integrity: sha512-KiKBS8AnWGEyLzofFfmvKwpdPzqiy16LvQfK3yv/fVH7Bj13/wl3JSR1J+rfgRE9q7xUJK4qvgS8raSOeLUehw==}
 
+  set-cookie-parser@2.7.3:
+    resolution: {integrity: sha512-irZHtTqurLna57KQG/s+fzOwv/J6XSH4cs8M/vsrY3uCaQ3S6+QJguAH0WdN47SXlk82voMZ4naWMQf8fdEoIg==}
+
   set-function-length@1.2.2:
     resolution: {integrity: sha512-pgRc4hJ4/sNjWCSS9AmnS40x3bNMDTknHgL5UaMBTMyJnU90EgWh1Rz+MC9eFu4BuN/UwZjKQuY/1v3rM7HMfg==}
     engines: {node: '>= 0.4'}
@@ -9724,9 +9739,13 @@ packages:
     resolution: {integrity: sha512-ujeqbceABgwMZxEJnk2HDY2DlnUZ+9oEcb1KzTVfYHio0UE6dG71n60d8D2I4qNvleWrrXpmjpt7vZeF1LnMZQ==}
     engines: {node: '>=6'}
 
-  tar@7.5.11:
-    resolution: {integrity: sha512-ChjMH33/KetonMTAtpYdgUFr0tbz69Fp2v7zWxQfYZX4g5ZN2nOBXm1R2xyA+lMIKrLKIoKAwFj93jE/avX9cQ==}
+  tar@7.5.24:
+    resolution: {integrity: sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==}
     engines: {node: '>=18'}
+
+  tar@8.0.4:
+    resolution: {integrity: sha512-efl2GHJOnqAV5jVrxbM8T3KrLyCAdcwtqF7tJOEJAe1S8rUJSkGrPu6nSZLJP6/KE7U2hDpMcktnKLx3iPwcZQ==}
+    engines: {node: '>=22'}
 
   temp-dir@2.0.0:
     resolution: {integrity: sha512-aoBAniQmmwtcKp/7BzsH8Cxzv8OL736p7v1ihGb5e9DJ9kTwGWHrQrVB5+lfVDzfGrdRzXch+ig7LHaY1JTOrg==}
@@ -10379,8 +10398,8 @@ packages:
     resolution: {integrity: sha512-GmqrO8WJ1NuzJ2DrziEI2o57jKAVIQNf8a18W3nCYU3H7PNWqCCVTeH6/NQE93CIllIgQS98rrmVkYgTX9fFJQ==}
     engines: {node: ^18.17.0 || >=20.5.0}
 
-  ws@6.2.3:
-    resolution: {integrity: sha512-jmTjYU0j60B+vHey6TfR3Z7RD61z/hmxBS3VMSGIrroOWXQEneK1zNuotOUrGyBHQj0yrpsLHPWtigEFd13ndA==}
+  ws@6.2.7:
+    resolution: {integrity: sha512-Zf1UJBlTF9DUHCi6LG990YXwa3modcX6VsSQbZPzdp45f5aqSVmzMFJL+SliIpb4M719yQGYIw5D3CKYEmmB3g==}
     peerDependencies:
       bufferutil: ^4.0.1
       utf-8-validate: ^5.0.2
@@ -10390,8 +10409,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@7.5.10:
-    resolution: {integrity: sha512-+dbF1tHwZpXcbOJdVOkzLDxZP1ailvSxM6ZweXTegylPny803bFhA+vqBYw4s31NSAk4S2Qz+AKXK9a4wkdjcQ==}
+  ws@7.5.14:
+    resolution: {integrity: sha512-u9Oi2nQ8SZnTUAf6spLLKF5TyqoG3Nbbrd4ai6Sjo4P24bycDewhQqtNMIg4bFpnpH/TD4qk4IuAVhT0HIIqug==}
     engines: {node: '>=8.3.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -10402,20 +10421,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.18.3:
-    resolution: {integrity: sha512-PEIGCY5tSlUt50cqyMXfCzX+oOPqN0vuGqWzbcJ2xvnkzkq46oOpz7dQaTDBdfICb4N14+GARUDw2XV2N4tvzg==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
-  ws@8.22.0:
-    resolution: {integrity: sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -14048,7 +14055,7 @@ snapshots:
       npm-package-arg: 13.0.1
       npm-pick-manifest: 11.0.3
       npm-registry-fetch: 19.1.0(supports-color@7.2.0)
-      pacote: 21.5.2(supports-color@7.2.0)
+      pacote: 21.5.2(patch_hash=dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75)(supports-color@7.2.0)
       parse-conflict-json: 4.0.0
       proc-log: 5.0.0
       proggy: 3.0.0
@@ -14112,7 +14119,7 @@ snapshots:
     dependencies:
       cacache: 20.0.4
       json-parse-even-better-errors: 5.0.0
-      pacote: 21.5.2(supports-color@7.2.0)
+      pacote: 21.5.2(patch_hash=dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75)(supports-color@7.2.0)
       proc-log: 6.1.0
       semver: 7.7.2
     transitivePeerDependencies:
@@ -14157,7 +14164,7 @@ snapshots:
       '@npmcli/node-gyp': 5.0.0
       '@npmcli/package-json': 7.0.2
       '@npmcli/promise-spawn': 9.0.2
-      node-gyp: 12.4.0
+      node-gyp: 12.4.0(patch_hash=ab07dc3f97b15426d79c3f9fc08531fc289b988d3eea5ba1278f8fb223f2208b)
       proc-log: 6.1.0
       which: 6.0.1
 
@@ -14711,7 +14718,7 @@ snapshots:
       nocache: 3.0.4
       pretty-format: 26.6.2
       serve-static: 1.16.2(supports-color@8.1.1)
-      ws: 7.5.10
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - encoding
@@ -14728,7 +14735,7 @@ snapshots:
       nocache: 3.0.4
       pretty-format: 26.6.2
       serve-static: 1.16.2(supports-color@8.1.1)
-      ws: 7.5.10
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - encoding
@@ -14745,7 +14752,7 @@ snapshots:
       nocache: 3.0.4
       pretty-format: 26.6.2
       serve-static: 1.16.2(supports-color@8.1.1)
-      ws: 6.2.3
+      ws: 6.2.7
     transitivePeerDependencies:
       - bufferutil
       - encoding
@@ -14762,7 +14769,7 @@ snapshots:
       nocache: 3.0.4
       pretty-format: 26.6.2
       serve-static: 1.16.2(supports-color@8.1.1)
-      ws: 7.5.10
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - encoding
@@ -14936,7 +14943,7 @@ snapshots:
       pngjs: 7.0.0
       ssim.js: 3.5.0
       tslib: 2.9.1
-      ws: 8.18.3
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - react-native
@@ -14951,7 +14958,7 @@ snapshots:
       pngjs: 7.0.0
       ssim.js: 3.5.0
       tslib: 2.9.1
-      ws: 8.18.3
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - react-native
@@ -15567,7 +15574,7 @@ snapshots:
       open: 7.4.2
       serve-static: 1.16.2(supports-color@8.1.1)
       temp-dir: 2.0.0
-      ws: 6.2.3
+      ws: 6.2.7
     transitivePeerDependencies:
       - bufferutil
       - encoding
@@ -15588,7 +15595,7 @@ snapshots:
       selfsigned: 2.4.1
       serve-static: 1.16.2(supports-color@8.1.1)
       temp-dir: 2.0.0
-      ws: 6.2.3
+      ws: 6.2.7
     transitivePeerDependencies:
       - bufferutil
       - encoding
@@ -15608,7 +15615,7 @@ snapshots:
       open: 7.4.2
       selfsigned: 2.4.1
       serve-static: 1.16.2(supports-color@8.1.1)
-      ws: 6.2.3
+      ws: 6.2.7
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -15773,8 +15780,6 @@ snapshots:
       react-native: 0.76.9(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.28.5(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@react-native-community/cli@13.6.6(encoding@0.1.14)(supports-color@8.1.1))(@types/react@18.3.26)(encoding@0.1.14)(react@18.3.1)(supports-color@8.1.1)
     optionalDependencies:
       '@types/react': 18.3.26
-
-  '@remix-run/router@1.23.4': {}
 
   '@rnx-kit/chromium-edge-launcher@1.0.0(supports-color@8.1.1)':
     dependencies:
@@ -20470,7 +20475,7 @@ snapshots:
       whatwg-encoding: 2.0.0
       whatwg-mimetype: 3.0.0
       whatwg-url: 11.0.0
-      ws: 8.22.0
+      ws: 8.23.1
       xml-name-validator: 4.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -20569,7 +20574,7 @@ snapshots:
       yaml: 2.9.1
       zod: 4.6.7
 
-  lerna@9.0.7(@types/node@18.19.130)(supports-color@7.2.0):
+  lerna@9.0.7(patch_hash=577b038645748a5d98db6bf4c6f6f7d60328b2ef6065231443044891a6997a1b)(@types/node@18.19.130)(supports-color@7.2.0):
     dependencies:
       '@npmcli/arborist': 9.1.6(supports-color@7.2.0)
       '@npmcli/package-json': 7.0.2
@@ -20619,14 +20624,14 @@ snapshots:
       p-queue: 6.6.2
       p-reduce: 2.1.0
       p-waterfall: 2.1.1
-      pacote: 21.0.1(supports-color@7.2.0)
+      pacote: 21.0.1(patch_hash=dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75)(supports-color@7.2.0)
       read-cmd-shim: 4.0.0
       semver: 7.7.2
       signal-exit: 3.0.7
       slash: 3.0.0
       ssri: 12.0.0
       string-width: 4.2.3
-      tar: 7.5.11
+      tar: 8.0.4
       through: 2.3.8
       tinyglobby: 0.2.12
       typescript: 4.9.5
@@ -21082,7 +21087,7 @@ snapshots:
     dependencies:
       connect: 3.7.0(supports-color@8.1.1)
       debug: 2.6.9(supports-color@8.1.1)
-      ws: 7.5.10
+      ws: 7.5.14
       yargs: 15.4.1
     transitivePeerDependencies:
       - bufferutil
@@ -21535,7 +21540,7 @@ snapshots:
       strip-ansi: 6.0.1
       temp: 0.8.3
       throat: 5.0.0
-      ws: 7.5.10
+      ws: 7.5.14
       yargs: 15.4.1
     transitivePeerDependencies:
       - bufferutil
@@ -21585,7 +21590,7 @@ snapshots:
       source-map: 0.5.7
       strip-ansi: 6.0.1
       throat: 5.0.0
-      ws: 7.5.10
+      ws: 7.5.14
       yargs: 17.7.3
     transitivePeerDependencies:
       - bufferutil
@@ -21632,7 +21637,7 @@ snapshots:
       serialize-error: 2.1.0
       source-map: 0.5.7
       throat: 5.0.0
-      ws: 7.5.10
+      ws: 7.5.14
       yargs: 17.7.3
     transitivePeerDependencies:
       - bufferutil
@@ -21879,7 +21884,7 @@ snapshots:
 
   node-forge@1.4.2: {}
 
-  node-gyp@12.4.0:
+  node-gyp@12.4.0(patch_hash=ab07dc3f97b15426d79c3f9fc08531fc289b988d3eea5ba1278f8fb223f2208b):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
@@ -21887,7 +21892,7 @@ snapshots:
       nopt: 9.0.0
       proc-log: 6.1.0
       semver: 7.7.2
-      tar: 7.5.11
+      tar: 8.0.4
       tinyglobby: 0.2.12
       undici: 6.29.1
       which: 6.0.1
@@ -22017,13 +22022,12 @@ snapshots:
 
   nullthrows@1.1.1: {}
 
-  nuqs@2.10.2(react-router-dom@6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-router@6.30.6(react@18.3.1))(react@18.3.1):
+  nuqs@2.10.2(react-router@7.18.7(@types/react@18.3.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react@18.3.1):
     dependencies:
       '@standard-schema/spec': 1.1.0
       react: 18.3.1
     optionalDependencies:
-      react-router: 6.30.6(react@18.3.1)
-      react-router-dom: 6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react-router: 7.18.7(@types/react@18.3.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
 
   nwsapi@2.2.22: {}
 
@@ -22416,7 +22420,7 @@ snapshots:
 
   package-manager-detector@1.9.0: {}
 
-  pacote@21.0.1(supports-color@7.2.0):
+  pacote@21.0.1(patch_hash=dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75)(supports-color@7.2.0):
     dependencies:
       '@npmcli/git': 6.0.3
       '@npmcli/installed-package-contents': 3.0.0
@@ -22434,11 +22438,11 @@ snapshots:
       promise-retry: 2.0.1
       sigstore: 4.1.1(supports-color@7.2.0)
       ssri: 12.0.0
-      tar: 7.5.11
+      tar: 8.0.4
     transitivePeerDependencies:
       - supports-color
 
-  pacote@21.5.2(supports-color@7.2.0):
+  pacote@21.5.2(patch_hash=dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75)(supports-color@7.2.0):
     dependencies:
       '@gar/promise-retry': 1.0.3
       '@npmcli/git': 7.0.2
@@ -22456,7 +22460,7 @@ snapshots:
       proc-log: 6.1.0
       sigstore: 4.1.1(supports-color@7.2.0)
       ssri: 13.0.1
-      tar: 7.5.11
+      tar: 8.0.4
     transitivePeerDependencies:
       - supports-color
 
@@ -22732,7 +22736,7 @@ snapshots:
   react-devtools-core@4.24.0:
     dependencies:
       shell-quote: 1.8.3
-      ws: 7.5.10
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -22740,7 +22744,7 @@ snapshots:
   react-devtools-core@4.28.5:
     dependencies:
       shell-quote: 1.8.3
-      ws: 7.5.10
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -22748,7 +22752,7 @@ snapshots:
   react-devtools-core@5.3.2:
     dependencies:
       shell-quote: 1.8.3
-      ws: 7.5.10
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -22886,7 +22890,7 @@ snapshots:
       stacktrace-parser: 0.1.11
       use-sync-external-store: 1.6.0(react@18.2.0)
       whatwg-fetch: 3.6.20
-      ws: 6.2.3
+      ws: 6.2.7
     transitivePeerDependencies:
       - '@babel/core'
       - '@babel/preset-env'
@@ -22933,7 +22937,7 @@ snapshots:
       scheduler: 0.24.0-canary-efb381bbf-20230505
       stacktrace-parser: 0.1.11
       whatwg-fetch: 3.6.20
-      ws: 6.2.3
+      ws: 6.2.7
       yargs: 17.7.3
     transitivePeerDependencies:
       - '@babel/core'
@@ -22981,7 +22985,7 @@ snapshots:
       scheduler: 0.24.0-canary-efb381bbf-20230505
       stacktrace-parser: 0.1.11
       whatwg-fetch: 3.6.20
-      ws: 6.2.3
+      ws: 6.2.7
       yargs: 17.7.3
     optionalDependencies:
       '@types/react': 18.3.26
@@ -23032,7 +23036,7 @@ snapshots:
       semver: 7.7.3
       stacktrace-parser: 0.1.11
       whatwg-fetch: 3.6.20
-      ws: 6.2.3
+      ws: 6.2.7
       yargs: 17.7.3
     optionalDependencies:
       '@types/react': 18.3.26
@@ -23084,7 +23088,7 @@ snapshots:
       semver: 7.7.3
       stacktrace-parser: 0.1.11
       whatwg-fetch: 3.6.20
-      ws: 6.2.3
+      ws: 6.2.7
       yargs: 17.7.3
     optionalDependencies:
       '@types/react': 18.3.26
@@ -23103,17 +23107,14 @@ snapshots:
 
   react-refresh@0.4.3: {}
 
-  react-router-dom@6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
+  react-router@7.18.7(@types/react@18.3.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
     dependencies:
-      '@remix-run/router': 1.23.4
+      cookie: 1.0.2
       react: 18.3.1
+      set-cookie-parser: 2.7.3
+    optionalDependencies:
+      '@types/react': 18.3.26
       react-dom: 18.3.1(react@18.3.1)
-      react-router: 6.30.6(react@18.3.1)
-
-  react-router@6.30.6(react@18.3.1):
-    dependencies:
-      '@remix-run/router': 1.23.4
-      react: 18.3.1
 
   react-shallow-renderer@16.15.0(react@18.2.0):
     dependencies:
@@ -23545,6 +23546,8 @@ snapshots:
 
   set-blocking@2.0.0: {}
 
+  set-cookie-parser@2.7.3: {}
+
   set-function-length@1.2.2:
     dependencies:
       define-data-property: 1.1.4
@@ -23931,13 +23934,15 @@ snapshots:
       inherits: 2.0.4
       readable-stream: 3.6.2
 
-  tar@7.5.11:
+  tar@7.5.24:
     dependencies:
       '@isaacs/fs-minipass': 4.0.1
       chownr: 3.0.0
       minipass: 7.1.3
       minizlib: 3.1.0
       yallist: 5.0.0
+
+  tar@8.0.4: {}
 
   temp-dir@2.0.0: {}
 
@@ -24599,15 +24604,13 @@ snapshots:
       imurmurhash: 0.1.4
       signal-exit: 4.1.0
 
-  ws@6.2.3:
+  ws@6.2.7:
     dependencies:
       async-limiter: 1.0.1
 
-  ws@7.5.10: {}
+  ws@7.5.14: {}
 
-  ws@8.18.3: {}
-
-  ws@8.22.0: {}
+  ws@8.23.1: {}
 
   xml-name-validator@4.0.0: {}
 

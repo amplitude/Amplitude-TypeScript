@@ -1,6 +1,31 @@
 import { record } from '@amplitude/rrweb-record';
 import { createPrivacyRecorderOptions } from '@amplitude/session-replay-dom-privacy';
 describe('shared privacy recorder integration', () => {
+  test('applies a mask around a shadow host in the initial snapshot', async () => {
+    document.body.innerHTML = '<section data-amp-mask><div></div></section><span>visible_control</span>';
+    const host = document.querySelector('div');
+    if (!host) throw new Error('Missing host');
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<span data-amp-unmask>shadow_label</span>direct_label';
+    const events: unknown[] = [];
+    const stop = record({
+      ...createPrivacyRecorderOptions({ defaultMaskLevel: 'medium' }),
+      emit: (event) => events.push(event),
+    });
+    try {
+      document.dispatchEvent(new Event('DOMContentLoaded'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const snapshot = JSON.stringify(events);
+      expect(snapshot).toContain('visible_control');
+      expect(snapshot).toContain('************');
+      expect(snapshot).not.toContain('shadow_label');
+      expect(snapshot).not.toContain('direct_label');
+    } finally {
+      stop?.();
+      document.body.innerHTML = '';
+    }
+  });
+
   test('data attributes apply to snapshots and mutations without opting in', async () => {
     document.body.innerHTML = `
       <section data-amp-block><span>blocked_initial</span></section>

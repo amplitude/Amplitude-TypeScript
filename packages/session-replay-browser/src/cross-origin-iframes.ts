@@ -1,105 +1,107 @@
-import { getGlobalScope } from '@amplitude/analytics-core';
+import { getGlobalScope, UUID } from '@amplitude/analytics-core';
 import { CROSS_ORIGIN_IFRAME_MESSAGE_TYPE } from './constants';
 
-export function isInIframe(): boolean {
+function parentWindow(scope: Window) {
   try {
-    const globalScope = getGlobalScope() as Window | undefined;
-    if (!globalScope) {
-      return false;
-    }
-    return globalScope.parent !== globalScope;
+    return scope.parent;
   } catch {
-    // SecurityError accessing window.parent in some sandboxed environments
-    return true;
+    // Treat an inaccessible parent as a frame, but leave capture paused.
+    return null;
   }
 }
 
-type IframeMessage = { type: typeof CROSS_ORIGIN_IFRAME_MESSAGE_TYPE; action: 'start' | 'stop' };
+export function isInIframe(): boolean {
+  const scope = getGlobalScope() as Window | undefined;
+  return !!scope && parentWindow(scope) !== scope;
+}
+
+type IframeMessage = {
+  type: typeof CROSS_ORIGIN_IFRAME_MESSAGE_TYPE;
+  action: 'start' | 'stop' | 'available' | 'ready' | 'confirm';
+  requestId?: string;
+};
+
+function isAllowedOrigin(origin: string, origins?: readonly string[]): boolean {
+  try {
+    return (
+      /^https?:\/\//.test(origin) &&
+      !origin.includes('*') &&
+      new URL(origin).origin === origin &&
+      (origins === undefined || (Array.isArray(origins) && origins.includes(origin)))
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Only control signals, never recorder data, use this channel.
+function signal(target: Window | null, action: IframeMessage['action'], origin = '*', requestId?: string) {
+  try {
+    target?.postMessage({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action, requestId }, origin);
+  } catch {
+    // Sandboxed documents may not allow messaging. Leave capture paused.
+  }
+}
+
+function childWindow(frame: HTMLIFrameElement) {
+  try {
+    return frame.contentWindow;
+  } catch {
+    // A sandboxed frame must not interrupt coordination with its siblings.
+    return null;
+  }
+}
+
+const children = () => Array.from(document.querySelectorAll('iframe'), childWindow);
+const signalChildren = (action: IframeMessage['action']) => children().forEach((child) => signal(child, action));
+
+function listen(scope: Window, receive: (data: IframeMessage, source: MessageEventSource, origin: string) => void) {
+  function handler({ data, source, origin }: MessageEvent<IframeMessage>) {
+    if (source && data?.type === CROSS_ORIGIN_IFRAME_MESSAGE_TYPE) receive(data, source, origin);
+  }
+  scope.addEventListener('message', handler);
+  return () => scope.removeEventListener('message', handler);
+}
 
 /**
  * Manages the parent side of cross-origin iframe recording coordination.
  *
- * When the parent starts recording, it sends a start signal to all current child
- * iframes and watches for dynamically added iframes via MutationObserver. When the
- * parent stops, it sends a stop signal.
+ * With a child list, announce availability only. A start requires a ready
+ * message from a listed, direct child and targets its exact origin.
  */
-export class CrossOriginIframeCoordinator {
-  private mutationObserver: MutationObserver | undefined;
-  // Tracks pending load listeners for dynamically added iframes so stop() can cancel them.
-  private pendingLoadListeners = new Map<HTMLIFrameElement, () => void>();
-
-  start() {
-    this.mutationObserver?.disconnect(); // guard against double-start
-    const globalScope = getGlobalScope();
-    if (!globalScope) {
-      return;
+export function listenForChildSignals(coordinateChildren = true, allowedChildOrigins?: readonly string[]) {
+  const globalScope = getGlobalScope() as Window | undefined;
+  if (!globalScope) {
+    return () => undefined;
+  }
+  // Children can initialize after the load signal. Answer a data-free readiness
+  // message even when the application manages start/stop itself.
+  const remove = listen(globalScope, ({ action, requestId }, source, origin) => {
+    if (action !== 'ready' || !isAllowedOrigin(origin, allowedChildOrigins)) return;
+    const frame = children().find((child) => child === source);
+    if (!frame) return;
+    if (typeof requestId === 'string') {
+      signal(frame, 'confirm', origin, requestId);
+    } else if (coordinateChildren) {
+      signal(frame, 'start', origin);
     }
-    this.sendToAllIframes({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' });
-    this.mutationObserver = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        for (const node of Array.from(mutation.addedNodes)) {
-          if (node instanceof HTMLIFrameElement) {
-            // Send the start signal after the child page has loaded, not at insertion
-            // time. At insertion the contentWindow is still about:blank; the message
-            // sent there is discarded when the iframe navigates to its src, and the
-            // child SDK never receives it.
-            this.sendToIframeAfterLoad(node);
-          } else if (node instanceof Element) {
-            // A container element (e.g. a React-rendered div) may already have
-            // iframe descendants when it is inserted. These iframes do NOT appear
-            // in addedNodes — only the container does. Query the subtree so we
-            // don't miss them.
-            node.querySelectorAll<HTMLIFrameElement>('iframe').forEach((iframe) => {
-              this.sendToIframeAfterLoad(iframe);
-            });
-          }
-        }
-        for (const node of Array.from(mutation.removedNodes)) {
-          if (node instanceof HTMLIFrameElement) {
-            const listener = this.pendingLoadListeners.get(node);
-            if (listener) {
-              node.removeEventListener('load', listener);
-              this.pendingLoadListeners.delete(node);
-            }
-          }
-        }
-      }
-    });
-    this.mutationObserver.observe(document.documentElement, { childList: true, subtree: true });
-  }
-
-  stop() {
-    this.mutationObserver?.disconnect();
-    this.mutationObserver = undefined;
-    // Cancel any start signals that were waiting for a pending iframe load.
-    this.pendingLoadListeners.forEach((listener, iframe) => {
-      iframe.removeEventListener('load', listener);
-    });
-    this.pendingLoadListeners.clear();
-    this.sendToAllIframes({ type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'stop' });
-  }
-
-  private sendToIframeAfterLoad(iframe: HTMLIFrameElement) {
-    const sendStart = () => {
-      this.pendingLoadListeners.delete(iframe);
-      this.sendToIframe(iframe, { type: CROSS_ORIGIN_IFRAME_MESSAGE_TYPE, action: 'start' });
-    };
-    this.pendingLoadListeners.set(iframe, sendStart);
-    iframe.addEventListener('load', sendStart, { once: true });
-  }
-
-  private sendToAllIframes(message: IframeMessage) {
-    const iframes = document.querySelectorAll<HTMLIFrameElement>('iframe');
-    iframes.forEach((iframe) => this.sendToIframe(iframe, message));
-  }
-
-  private sendToIframe(iframe: HTMLIFrameElement, message: IframeMessage) {
-    try {
-      iframe.contentWindow?.postMessage(message, '*');
-    } catch {
-      // Cross-origin postMessage can throw in some sandboxed environments; ignore.
+  });
+  const initial = coordinateChildren && allowedChildOrigins === undefined ? 'start' : 'available';
+  signalChildren(initial);
+  if (!coordinateChildren) return remove;
+  // load doesn't bubble. Capture it once for all connected frames, including
+  // those inserted inside a container, without retaining removed elements.
+  const onLoad = ({ target }: Event) => {
+    if (target instanceof HTMLIFrameElement) {
+      signal(childWindow(target), initial);
     }
-  }
+  };
+  document.addEventListener('load', onLoad, true);
+  return () => {
+    remove();
+    document.removeEventListener('load', onLoad, true);
+    signalChildren('stop');
+  };
 }
 
 /**
@@ -108,30 +110,45 @@ export class CrossOriginIframeCoordinator {
  *
  * Returns a cleanup function that removes the message listener.
  */
-export function listenForParentSignals(callbacks: { onStart: () => void; onStop: () => void }): () => void {
+export function listenForParentSignals(callbacks: {
+  allowedParentOrigins?: readonly string[];
+  coordinateChildren?: boolean;
+  startOnSetup?: boolean;
+  onStart: (parentTargetOrigin?: string) => void;
+  onStop: () => void;
+}): () => void {
   const globalScope = getGlobalScope() as Window | undefined;
-  if (!globalScope) {
+  const parentFrame = globalScope && parentWindow(globalScope);
+  if (!parentFrame) {
     return () => undefined;
   }
 
-  const parentFrame = globalScope.parent;
+  const { allowedParentOrigins, coordinateChildren = true, startOnSetup } = callbacks;
+  const checkParent = allowedParentOrigins !== undefined;
+  // Scope a self-start to this listener. A late reply after stop/re-init is not
+  // authorization for a later request, even from the same WindowProxy.
+  let requestId = startOnSetup && checkParent ? UUID() : undefined;
+  const ready = () => signal(parentFrame, 'ready', '*', requestId);
 
-  function handler(event: MessageEvent) {
+  const remove = listen(globalScope, ({ action, requestId: reply }, source, origin) => {
     // Only accept messages from the direct parent frame.
-    if (event.source !== parentFrame) {
-      return;
-    }
-    const data = event.data as Partial<IframeMessage>;
-    if (data?.type !== CROSS_ORIGIN_IFRAME_MESSAGE_TYPE) {
-      return;
-    }
-    if (data.action === 'start') {
-      callbacks.onStart();
-    } else if (data.action === 'stop') {
+    if (source !== parentFrame || (checkParent && !isAllowedOrigin(origin, allowedParentOrigins))) return;
+    if (action === 'available' || (requestId && !coordinateChildren && action === 'start')) {
+      ready();
+    } else if (
+      (coordinateChildren && action === 'start') ||
+      (requestId && action === 'confirm' && reply === requestId)
+    ) {
+      requestId = undefined;
+      callbacks.onStart(checkParent ? origin : undefined);
+    } else if (coordinateChildren && action === 'stop') {
+      requestId = undefined;
       callbacks.onStop();
     }
-  }
+  });
 
-  globalScope.addEventListener('message', handler);
-  return () => globalScope.removeEventListener('message', handler);
+  // Late children need a start or confirmation, except when already starting
+  // locally. Asking for a second start would restart the recorder.
+  if (!startOnSetup || checkParent) ready();
+  return remove;
 }

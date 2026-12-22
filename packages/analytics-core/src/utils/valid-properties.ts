@@ -17,7 +17,7 @@ export const isValidProperties = (property: string, value: any): boolean => {
   if (Array.isArray(value)) {
     let isValid = true;
     for (const valueElement of value) {
-      if (Array.isArray(valueElement)) {
+      if (Array.isArray(valueElement) || valueElement === null) {
         return false;
       } else if (typeof valueElement === 'object') {
         isValid = isValid && isValidObject(valueElement as object);

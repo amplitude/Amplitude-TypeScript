@@ -10,8 +10,16 @@ export {
   teardown,
   addUiChangeListener,
   isRecording,
+  recordLog,
 } from './session-replay';
-export { type SessionReplayConfig, type MaskLevel, type PrivacyConfig } from './session-replay-config';
+export {
+  type SessionReplayConfig,
+  type MaskLevel,
+  type PrivacyConfig,
+  type RecordLogLevel,
+  type RecordLogOptions,
+  type QualityProfile,
+} from './session-replay-config';
 export { LogLevel } from './session-replay-config';
 
 export { AmpMaskView, type AmpMaskViewProps } from './amp-mask-view';
