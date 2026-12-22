@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.3.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-dom-privacy@0.3.1...@amplitude/session-replay-dom-privacy@0.3.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **session-replay:** apply privacy settings consistently during capture and recovery ([#2270](https://github.com/amplitude/Amplitude-TypeScript/issues/2270)) ([2940540](https://github.com/amplitude/Amplitude-TypeScript/commit/2940540981a0c1b97a5d636f3f9d0777b987b02b))
+
+
+
+
+
 ## [0.3.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-dom-privacy@0.3.0...@amplitude/session-replay-dom-privacy@0.3.1) (2026-12-14)
 
 

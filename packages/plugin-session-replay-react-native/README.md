@@ -38,6 +38,33 @@ import { isRecording } from '@amplitude/plugin-session-replay-react-native';
 const recording = await isRecording();
 ```
 
+## Recording logs
+
+`plugin.recordLog(level, message, timestamp?)` adds an entry to the replay's console panel.
+The SDK does not capture `console.*` calls automatically; forward the logs you want.
+
+```js
+const sessionReplay = new SessionReplayPlugin(config);
+await add(sessionReplay).promise;
+
+sessionReplay.recordLog('error', `Checkout failed: ${error.message}\n${error.stack}`);
+```
+
+- `level` is `'error'`, `'warn'`, `'log'`, or any other console level string.
+- `timestamp` is Unix time in milliseconds and defaults to `Date.now()`.
+- There is no separate stack trace field; put the stack in `message`.
+- Calls are fire-and-forget and never throw. Logs are dropped before the plugin's
+  `setup()` completes and while native Replay is not recording.
+
+> **Log text is not masked.** `privacyConfig` does not apply to logs. Do not pass
+> passwords, tokens, or other personal data.
+
+`recordLogOptions` caps logs per session and message length (native defaults: 1000 logs, 2000 characters):
+
+```js
+new SessionReplayPlugin({ recordLogOptions: { logCountThreshold: 500, maxMessageLength: 1000 } });
+```
+
 ## Mask levels
 
 Control how aggressively Session Replay masks sensitive content via the `privacyConfig.maskLevel` config option:
