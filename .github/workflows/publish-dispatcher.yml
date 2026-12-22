@@ -256,7 +256,7 @@ jobs:
   publish:
     name: 'Publish SDK packages'
     needs: build-and-version
-    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.sha != '' }}
+    if: ${{ !cancelled() && needs.build-and-version.result == 'success' && needs.build-and-version.outputs.sha != '' }}
     runs-on: ubuntu-latest
     # TODO: before commiting this, change this to just "amplitude-typescript-publish" and create that environment in amplitude-typescript-publish
     environment: ${{ inputs.releaseType == 'dry-run' && 'amplitude-typescript-dry-run' || 'amplitude-typescript-publish' }}
@@ -267,19 +267,19 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           repository: amplitude/Amplitude-TypeScript
-          ref: ${{ inputs.releaseType == 'dry-run' && needs.version.outputs.source-sha || needs.version.outputs.sha }}
+          ref: ${{ inputs.releaseType == 'dry-run' && needs.build-and-version.outputs.source-sha || needs.build-and-version.outputs.sha }}
           persist-credentials: false
 
       - name: Restore package builds from version job output
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          artifact-ids: ${{ needs.version.outputs.artifact-id }}
+          artifact-ids: ${{ needs.build-and-version.outputs.artifact-id }}
           merge-multiple: true
 
       - name: Check out the local dry-run version
         if: inputs.releaseType == 'dry-run'
         env:
-          VERSION_SHA: ${{ needs.version.outputs.sha }}
+          VERSION_SHA: ${{ needs.build-and-version.outputs.sha }}
         run: |
           git fetch ./version.bundle HEAD
           git checkout --detach "$VERSION_SHA"
