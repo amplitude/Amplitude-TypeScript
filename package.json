@@ -94,6 +94,7 @@
     "rimraf": "^3.0.2",
     "size-limit": "^12.1.0",
     "source-map": "^0.7.4",
+    "tar": "7.5.24",
     "ts-jest": "^29.0.3",
     "typescript": "^4.9.4",
     "vite": "^6.3.4",
