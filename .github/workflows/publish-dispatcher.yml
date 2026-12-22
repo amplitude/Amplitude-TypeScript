@@ -255,7 +255,7 @@ jobs:
 
   publish:
     name: 'Publish SDK packages'
-    needs: version
+    needs: build-and-version
     if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.sha != '' }}
     runs-on: ubuntu-latest
     # TODO: before commiting this, change this to just "amplitude-typescript-publish" and create that environment in amplitude-typescript-publish
