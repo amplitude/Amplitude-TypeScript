@@ -148,7 +148,7 @@ export class Destination implements DestinationPlugin {
       const context = {
         event,
         attempts: 0,
-        callback: resolve,
+        callback: (result: Result) => resolve(result),
         timeout: 0,
       };
       if (isDelayedEvent(event)) {
@@ -287,11 +287,11 @@ export class Destination implements DestinationPlugin {
 
     const list: Context[] = [];
     const delayed: DelayedEventsById = {};
+    const later: Context[] = [];
     this.queue.forEach((context) => {
       if (context.timeout !== 0) {
-        return;
-      }
-      if (context.event.delay?.id) {
+        later.push(context);
+      } else if (context.event.delay?.id) {
         const delay = context.event.delay;
         delayed[delay.id] = delayed[delay.id] || [];
         delayed[delay.id].push(context);
@@ -460,9 +460,7 @@ export class Destination implements DestinationPlugin {
       }
       default: {
         // log intermediate event status before retry
-        this.config.loggerProvider.warn(
-          `{code: ${res.statusCode}, error: "Status '${status}' provided for ${list.length} events"}`,
-        );
+        this.config.loggerProvider.warn(`code: ${res.statusCode}, error: ${status}, events: ${list.length}`);
         this.handleOtherResponse(list, res.statusCode);
         break;
       }
@@ -500,7 +498,8 @@ export class Destination implements DestinationPlugin {
       this.config.loggerProvider.warn(getResponseBodyString(res));
     }
 
-    this.scheduleEvents(this.removeEventsExceedFlushMaxRetries(retry, res.statusCode));
+    const tryable = this.removeEventsExceedFlushMaxRetries(retry, res.statusCode);
+    this.scheduleEvents(tryable);
   }
 
   handlePayloadTooLargeResponse(res: PayloadTooLargeResponse, list: Context[]) {
@@ -514,7 +513,8 @@ export class Destination implements DestinationPlugin {
 
     this.config.flushQueueSize /= 2;
 
-    this.scheduleEvents(this.removeEventsExceedFlushMaxRetries(list, res.statusCode));
+    const tryable = this.removeEventsExceedFlushMaxRetries(list, res.statusCode);
+    this.scheduleEvents(tryable);
   }
 
   handleRateLimitResponse(res: RateLimitResponse, list: Context[]) {
@@ -544,15 +544,18 @@ export class Destination implements DestinationPlugin {
       this.config.loggerProvider.warn(getResponseBodyString(res));
     }
 
-    this.scheduleEvents(this.removeEventsExceedFlushMaxRetries(retry, res.statusCode));
+    const tryable = this.removeEventsExceedFlushMaxRetries(retry, res.statusCode);
+    this.scheduleEvents(tryable);
   }
 
   handleOtherResponse(list: Context[], statusCode?: number) {
-    list.forEach((context) => {
+    const later = list.map((context) => {
       context.timeout = context.attempts * this.retryTimeout;
+      return context;
     });
 
-    this.scheduleEvents(this.removeEventsExceedFlushMaxRetries(list, statusCode));
+    const tryable = this.removeEventsExceedFlushMaxRetries(later, statusCode);
+    this.scheduleEvents(tryable);
   }
 
   fulfillRequest(list: Context[], code: number, message: string, attemptStatusCodes?: number[]) {
