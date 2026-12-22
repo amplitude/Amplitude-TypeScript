@@ -39,7 +39,7 @@ import { DelayedPayload, Payload } from '../types/payload';
 export interface Context {
   event: Event;
   attempts: number;
-  attemptStatusCodes?: number[];
+  statusCodesFromAttempts?: number[];
   callback: EventCallback;
   timeout: number;
   delay?: Delay;
@@ -218,14 +218,13 @@ export class Destination implements DestinationPlugin {
   removeEventsExceedFlushMaxRetries(list: Context[], statusCode?: number) {
     return list.filter((context) => {
       if (statusCode !== undefined) {
-        context.attemptStatusCodes ||= [];
-        context.attemptStatusCodes.push(statusCode);
+        (context.statusCodesFromAttempts ||= []).push(statusCode);
       }
       context.attempts += 1;
       if (context.attempts < this.config.flushMaxRetries) {
         return true;
       }
-      void this.fulfillRequest([context], 500, MAX_RETRIES_EXCEEDED_MESSAGE, context.attemptStatusCodes);
+      void this.fulfillRequest([context], 500, MAX_RETRIES_EXCEEDED_MESSAGE, context.statusCodesFromAttempts);
       return false;
     });
   }
@@ -558,7 +557,7 @@ export class Destination implements DestinationPlugin {
     this.scheduleEvents(tryable);
   }
 
-  fulfillRequest(list: Context[], code: number, message: string, attemptStatusCodes?: number[]) {
+  fulfillRequest(list: Context[], code: number, message: string, statusCodesFromAttempts?: number[]) {
     // Record diagnostics for dropped events (non-success status codes)
     if (!isSuccessStatusCode(code)) {
       this.diagnosticsClient?.increment('analytics.events.dropped', list.length);
@@ -574,8 +573,8 @@ export class Destination implements DestinationPlugin {
     this.removeEvents(list);
     list.forEach((context) => {
       const result = buildResult(context.event, code, message);
-      if (attemptStatusCodes) {
-        result.attemptStatusCodes = attemptStatusCodes;
+      if (statusCodesFromAttempts) {
+        result.statusCodesFromAttempts = statusCodesFromAttempts;
       }
       context.callback(result);
     });

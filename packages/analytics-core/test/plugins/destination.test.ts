@@ -1891,7 +1891,7 @@ describe('destination', () => {
         event,
         code: 500,
         message: MAX_RETRIES_EXCEEDED_MESSAGE,
-        attemptStatusCodes: [first, last],
+        statusCodesFromAttempts: [first, last],
       });
       expect(destination.queue).toHaveLength(0);
     });
@@ -1918,8 +1918,8 @@ describe('destination', () => {
       ]);
 
       expect(send).toHaveBeenCalledTimes(3);
-      expect(first.attemptStatusCodes).toEqual([413, 503]);
-      expect(second.attemptStatusCodes).toEqual([413, 0]);
+      expect(first.statusCodesFromAttempts).toEqual([413, 503]);
+      expect(second.statusCodesFromAttempts).toEqual([413, 0]);
     });
 
     test('should handle retry for 500 error', async () => {
@@ -1959,7 +1959,7 @@ describe('destination', () => {
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('code: 500,'));
       for (const result of results) {
         expect(result.code).toBe(200);
-        expect(result).not.toHaveProperty('attemptStatusCodes');
+        expect(result).not.toHaveProperty('statusCodesFromAttempts');
       }
       expect(destination.queue.length).toBe(0);
       expect(transportProvider.send).toHaveBeenCalledTimes(2);

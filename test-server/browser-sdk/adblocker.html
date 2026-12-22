@@ -61,11 +61,11 @@
     <h2>Check the attempt history</h2>
     <p>
       After retries run out, <code>result.code</code> is always 500. Only
-      <code>attemptStatusCodes</code> shows the individual attempts, including the last one.
+      <code>statusCodesFromAttempts</code> shows the individual attempts, including the last one.
       Successful uploads omit this field.
     </p>
     <pre><code>const result = await amplitude.track('Ad Blocker Test').promise;
-const codes = result.attemptStatusCodes;
+const codes = result.statusCodesFromAttempts;
 if (codes?.length &amp;&amp; codes.every(code =&gt; code === 0)) {
   console.warn('Possible ad blocker or network failure');
 }</code></pre>
@@ -97,11 +97,11 @@ if (codes?.length &amp;&amp; codes.every(code =&gt; code === 0)) {
             enableDiagnostics: false,
           }).promise;
           await ready;
-          const { code, message, attemptStatusCodes } = await amplitude.track('Ad Blocker Test').promise;
-          result.textContent = JSON.stringify({ code, message, attemptStatusCodes }, null, 2);
-          if (attemptStatusCodes?.length && attemptStatusCodes.every(status => status === 0)) {
+          const { code, message, statusCodesFromAttempts } = await amplitude.track('Ad Blocker Test').promise;
+          result.textContent = JSON.stringify({ code, message, statusCodesFromAttempts }, null, 2);
+          if (statusCodesFromAttempts?.length && statusCodesFromAttempts.every(status => status === 0)) {
             verdict.textContent = 'Possible ad blocker or network failure';
-          } else if (attemptStatusCodes?.some(status => status >= 500 && status < 600)) {
+          } else if (statusCodesFromAttempts?.some(status => status >= 500 && status < 600)) {
             verdict.textContent = 'Server error during upload';
           } else {
             verdict.textContent = code === 200 ? 'Upload succeeded' : 'Upload failed';
