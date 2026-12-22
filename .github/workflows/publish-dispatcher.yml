@@ -360,6 +360,6 @@ jobs:
             pnpm deploy:publish
           fi
 
-      - name: Compare dry-run tarballs with npm latest
+      - name: Compare built packages with NPM packages
         if: inputs.releaseType == 'dry-run'
         run: node .publish-tools/scripts/publish/validate-npm-tarballs.js

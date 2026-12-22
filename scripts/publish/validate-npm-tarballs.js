@@ -4,10 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const tar = require('tar');
-
-// This script compares the NPM Tarballs we produced here, to what's in NPM latest
-// Used by dry-run to ensure the published tarballs matched latest so that we know
-// the workflow works as expected.
+const publicPackageBuilds = require('./public-package-builds');
 
 async function inventory(file) {
   const files = new Map();
@@ -26,22 +23,17 @@ async function inventory(file) {
   return new Map(Array.from(files, ([name, hash]) => [name, hash.digest('hex')]));
 }
 
-function pack(command, args, destination) {
-  const output = execFileSync(command, [...args, '--pack-destination', destination, '--json'], {
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  return [].concat(JSON.parse(output))[0];
-}
-
-async function compare({ name, version, integrity }, dir) {
-  // pnpm removes the dry-run tarball. Verify the repack against its recorded integrity.
-  const local = pack('pnpm', ['--config.ignore-scripts=true', '--filter', name, 'pack'], dir);
-  const digest = createHash('sha512').update(fs.readFileSync(local.filename)).digest('base64');
-  if (integrity !== `sha512-${digest}`) throw new Error(`Repacked ${name} differs from the dry run`);
-  const after = await inventory(local.filename);
-
-  const published = pack('npm', ['pack', `${name}@latest`, '--ignore-scripts', '--prefer-online'], dir);
+async function compare({ name, version }, file, dir) {
+  const after = await inventory(file);
+  const output = execFileSync(
+    'npm',
+    ['pack', `${name}@latest`, '--ignore-scripts', '--prefer-online', '--pack-destination', dir, '--json'],
+    {
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  const [published] = JSON.parse(output);
   const before = await inventory(path.join(dir, published.filename));
   const changes = [];
   for (const file of [...new Set([...before.keys(), ...after.keys()])].sort()) {
@@ -53,23 +45,39 @@ async function compare({ name, version, integrity }, dir) {
   const label = `${name} (npm ${published.version} → dry run ${version})`;
   if (!changes.length) {
     console.log(`PASS: ${label} matches npm`);
-    return;
+    return true;
   }
   console.log(`::warning::${label} differs in ${changes.length} files`);
   console.log(`::group::${label} (+ added, - removed, M modified)`);
   console.log(changes.join('\n'));
   console.log('::endgroup::');
+  return false;
 }
 
 async function main() {
   const { publishedPackages } = JSON.parse(fs.readFileSync('pnpm-publish-summary.json', 'utf8'));
-  if (!publishedPackages.length) {
-    console.log('No packages selected by the dry run.');
-    return;
-  }
+  const builds = publicPackageBuilds();
+  const selected = new Map(publishedPackages.map((pkg) => [pkg.name, pkg]));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'npm-comparison-'));
   try {
-    for (const pkg of publishedPackages) await compare(pkg, dir);
+    let matched = 0;
+    for (const [filename, pkg] of builds) {
+      const file = path.join('package-builds', filename);
+      // Only newly selected versions have a dry-run integrity to verify.
+      const result = selected.get(pkg.name);
+      if (result) {
+        const digest = createHash('sha512').update(fs.readFileSync(file)).digest('base64');
+        if (result.version !== pkg.version || result.integrity !== `sha512-${digest}`) {
+          throw new Error(`Archived ${pkg.name} differs from the dry run`);
+        }
+        selected.delete(pkg.name);
+      }
+      if (await compare(pkg, file, dir)) matched++;
+    }
+    if (selected.size) throw new Error(`Missing builds for ${[...selected.keys()].join(', ')}`);
+    console.log(
+      `Compared ${builds.size} packages with npm latest: ${matched} matched, ${builds.size - matched} differed.`,
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
