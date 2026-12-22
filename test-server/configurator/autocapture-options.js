@@ -3,8 +3,7 @@ import { createDefaultValues } from './fields.js';
 // Mirrors the AutocaptureOptions interface in
 // packages/analytics-core/src/types/config/browser-config.ts — same order, same documented defaults.
 // Each `description` is the JSDoc from the corresponding interface property, shown as the field's
-// tooltip. PageTrackingOptions has no JSDoc on its members, so those descriptions are summarised
-// from the types instead.
+// tooltip. Fields without JSDoc are described from their types and runtime behavior.
 //
 // Sub-options cover the nested config each autocapture option accepts in place of a boolean, limited
 // to what a form can express: booleans, strings, numbers, enums and string lists. Deliberately not
@@ -230,6 +229,13 @@ export const AUTOCAPTURE_OPTIONS = [
           { value: 'all', label: 'all' },
           { value: 'pathOnly', label: 'pathOnly' },
         ],
+      },
+      {
+        key: 'trackReplaceState',
+        label: 'Track replaceState',
+        type: 'boolean',
+        defaultValue: false,
+        description: 'Include URL changes made by history.replaceState in page view tracking.',
       },
       {
         key: 'eventType',

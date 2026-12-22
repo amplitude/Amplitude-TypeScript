@@ -548,6 +548,7 @@ describe('getPageViewTrackingConfig', () => {
     });
 
     expect(config.trackOn).toBe(undefined);
+    expect(config.trackReplaceState).toBe(false);
   });
 
   test('should return trackOn config returning false', () => {
@@ -561,6 +562,7 @@ describe('getPageViewTrackingConfig', () => {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore asserts that track on is a function that returns a boolean
     expect(config.trackOn()).toBe(false);
+    expect(config.trackReplaceState).toBe(false);
   });
 
   test('should return advanced options', () => {
@@ -569,6 +571,7 @@ describe('getPageViewTrackingConfig', () => {
         pageViews: {
           trackOn: 'attribution',
           trackHistoryChanges: 'all',
+          trackReplaceState: true,
           eventType: 'Page View',
         },
       },
@@ -577,6 +580,7 @@ describe('getPageViewTrackingConfig', () => {
     expect(typeof config.trackOn).toBe('string');
     expect(config.trackOn).toBe('attribution');
     expect(config.trackHistoryChanges).toBe('all');
+    expect(config.trackReplaceState).toBe(true);
     expect(config.eventType).toBe('Page View');
   });
 });
