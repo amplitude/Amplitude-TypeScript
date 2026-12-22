@@ -7,6 +7,7 @@
     "version": {
       "allowBranch": ["main", "hotfix/*"],
       "conventionalCommits": true,
+      "ignoreChanges": ["**/playground/**", "**/example/**"],
       "message": "chore(release): publish",
       "preid": "beta",
       "exact": true,
