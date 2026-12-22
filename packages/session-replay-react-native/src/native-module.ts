@@ -50,6 +50,8 @@ export interface NativeSessionReplayConfig {
    * to `"-1"` when no session is set.
    */
   customSessionId: string;
+  /** Limits for `recordLog`; omitted fields use the native SDK defaults. */
+  recordLogOptions: { logCountThreshold?: number; maxMessageLength?: number };
 }
 
 /**
@@ -122,4 +124,10 @@ export interface NativeSessionReplaySpec {
    * Shuts down the native session replay instance and releases its resources.
    */
   teardown(): Promise<void>;
+
+  /**
+   * Records a console log entry in the replay. Fire-and-forget; native drops it when not recording.
+   * @param timestamp - Unix time in milliseconds
+   */
+  recordLog(level: string, message: string, timestamp: number): void;
 }

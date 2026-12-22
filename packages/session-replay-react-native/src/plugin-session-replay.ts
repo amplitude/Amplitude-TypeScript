@@ -6,7 +6,8 @@ import {
 } from '@amplitude/analytics-types';
 
 import { SessionReplayPluginConfig, getDefaultSessionReplayPluginConfig } from './plugin-session-replay-config';
-import { getSessionId, privateInit, setOptOut, setSessionId, start, stop, teardown } from './session-replay';
+import { getSessionId, privateInit, recordLog, setOptOut, setSessionId, start, stop, teardown } from './session-replay';
+import { type RecordLogLevel } from './session-replay-config';
 import { createSessionReplayLogger } from './logger';
 
 /**
@@ -73,6 +74,7 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
         enableRemoteConfig: this.sessionReplayConfig.enableRemoteConfig,
         logLevel: this.sessionReplayConfig.logLevel,
         optOut: config.optOut,
+        recordLogOptions: this.sessionReplayConfig.recordLogOptions,
       },
       this.logger,
     );
@@ -129,6 +131,23 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
   async setOptOut(optOut: boolean): Promise<void> {
     if (this.isInitialized) {
       await setOptOut(optOut);
+    }
+  }
+
+  /**
+   * Record a log entry so it appears in the replay's console panel.
+   *
+   * Fire-and-forget and never throws. Logs are dropped before `setup()` completes
+   * and while native replay is not recording. Log text is **not** masked; do not
+   * pass sensitive data.
+   *
+   * @param level - Console level, such as `'error'`, `'warn'` or `'log'`
+   * @param message - Log text; include any stack trace here
+   * @param timestamp - Unix time in milliseconds; defaults to `Date.now()` at call time
+   */
+  recordLog(level: RecordLogLevel, message: string, timestamp?: number): void {
+    if (this.isInitialized) {
+      recordLog(level, message, timestamp);
     }
   }
 
