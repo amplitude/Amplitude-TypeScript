@@ -211,12 +211,6 @@ jobs:
           fi
           pnpm --dir packages/gtm-snippet build
 
-      - name: Bundle the unpushed dry-run commit
-        if: inputs.releaseType == 'dry-run' && steps.version.outputs.sha != steps.source.outputs.commit
-        env:
-          SOURCE_SHA: ${{ steps.source.outputs.commit }}
-        run: git bundle create version.bundle HEAD "^$SOURCE_SHA"
-
       # Dry runs build main but test the archive script from the dispatched revision.
       - name: Load archive script for dry run
         if: inputs.releaseType == 'dry-run'
@@ -228,15 +222,19 @@ jobs:
       - name: Archive versioned package outputs
         run: node scripts/publish/archive-package-builds.js
 
-      # Saves the NPM built packages so the next job can publish them to NPM
+      - name: Bundle the unpushed dry-run commit
+        if: inputs.releaseType == 'dry-run' && steps.version.outputs.sha != steps.source.outputs.commit
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        run: git bundle create package-builds/version.bundle HEAD "^$SOURCE_SHA"
+
       - name: Upload package builds
         id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: package-builds-${{ steps.version.outputs.sha }}-${{ github.run_attempt }}
-          path: |
-            package-builds.tar
-            version.bundle
+          path: package-builds/
+          compression-level: 0
           if-no-files-found: error
 
       - name: Provide link to package builds produced in "Upload package builds" step
@@ -248,9 +246,9 @@ jobs:
           {
             echo "### [Download all built packages (ZIP)]($ARTIFACT_URL)"
             echo
-            echo "The ZIP contains \`package-builds.tar\` for commit \`$VERSION_SHA\`."
+            echo "The ZIP contains individual package tarballs for commit \`$VERSION_SHA\`."
             if [ "$RELEASE_TYPE" = dry-run ]; then
-              if [ -f version.bundle ]; then
+              if [ -f package-builds/version.bundle ]; then
                 echo "It also includes \`version.bundle\` for checking out the unpushed commit."
               else
                 echo "No version commit was created. The dry run uses the source commit."
@@ -279,6 +277,7 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           artifact-ids: ${{ needs.build-and-version.outputs.artifact-id }}
+          path: package-builds
           merge-multiple: true
 
       - name: Check out the local dry-run version
@@ -286,7 +285,7 @@ jobs:
         env:
           VERSION_SHA: ${{ needs.build-and-version.outputs.sha }}
         run: |
-          git fetch ./version.bundle HEAD
+          git fetch ./package-builds/version.bundle HEAD
           git checkout --detach "$VERSION_SHA"
 
       - name: Set up pnpm

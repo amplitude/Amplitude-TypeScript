@@ -1,66 +1,84 @@
 const fs = require('node:fs');
 const { posix: path } = require('node:path');
-const { pipeline } = require('node:stream/promises');
+const { once } = require('node:events');
 const { parseArgs } = require('node:util');
 const tar = require('tar');
-
-// This script unpacks the tarball into the local checkout
-// so that we can publish the packages to NPM. 
-// It also validates the tarball to ensure it contains the expected files.
-// and fails if it finds: duplicates, links, or unsafe paths.
 
 const { values, positionals } = parseArgs({
   options: { extract: { type: 'string' }, restore: { type: 'boolean' } },
   allowPositionals: true,
 });
-const [file = 'package-builds.tar'] = positionals;
+const [directory = 'package-builds'] = positionals;
 
-// Resolve publish paths from the local checkout, never from the archive.
-const packages = new Map();
+// Derive both the expected pnpm filenames and the destinations from the checkout.
+const archives = new Map();
 for (const manifest of fs.globSync('packages/*/package.json')) {
   const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-  if (!pkg.private) packages.set(path.basename(path.dirname(manifest)), pkg.files);
+  if (pkg.private) continue;
+  if (!Array.isArray(pkg.files)) throw new Error(`Missing files list: ${manifest}`);
+  const name = pkg.name.replace(/^@/, '').replace('/', '-');
+  const filename = `${name}-${pkg.version.split('+')[0]}.tgz`;
+  if (archives.has(filename)) throw new Error(`Duplicate package filename: ${filename}`);
+  archives.set(filename, { dir: path.dirname(manifest), patterns: pkg.files, strip: 1 });
+}
+if (!archives.size) throw new Error('No public packages found');
+if (fs.existsSync(path.join(directory, 'gtm-snippet.tgz'))) {
+  archives.set('gtm-snippet.tgz', { dir: 'packages/gtm-snippet', strip: 0 });
 }
 
-function allowed(name) {
-  if (name === 'packages/gtm-snippet/lib/scripts/analytics-browser-gtm-wrapper.min.js.br') return true;
-  const [root, dir, ...parts] = name.split('/');
-  const patterns = packages.get(dir);
-  if (root !== 'packages' || !patterns || !parts.length || /[\\:\x00-\x1f]/.test(name)) return false;
+function allowed(name, patterns) {
+  if (!patterns) return name === 'lib/scripts/analytics-browser-gtm-wrapper.min.js.br';
+  if (!name.startsWith('package/') || /[\\:\x00-\x1f]/.test(name)) return false;
+  const relative = name.slice('package/'.length);
+  const parts = relative.split('/');
   if (parts.some((part) => !part || part.startsWith('.') || part.toLowerCase() === 'package.json')) return false;
-
-  const relative = parts.join('/');
   if (relative === 'README.md' || relative === 'LICENSE') return true;
   const matches = (pattern) => path.matchesGlob(relative, pattern) || path.matchesGlob(relative, pattern + '/**');
   if (patterns.some((pattern) => pattern.startsWith('!') && matches(pattern.slice(1)))) return false;
   return patterns.some((pattern) => !pattern.startsWith('!') && matches(pattern));
 }
 
-const seen = new Set();
-function filter(name, entry) {
-  if (entry.type !== 'File' || !allowed(name)) throw new Error(`Unexpected ${entry.type}: ${name}`);
-  if (seen.has(name)) throw new Error(`Duplicate entry: ${name}`);
-  seen.add(name);
-  return true;
-}
-
 async function main() {
-  const options = { strict: true, filter };
-  const listing = tar.list(options);
-  listing.on('ignoredEntry', (entry) => {
-    throw new Error(`Unsupported archive entry: ${entry.path}`);
-  });
-  await pipeline(fs.createReadStream(file), listing);
-  if (!seen.size) throw new Error('Empty package archive');
-  console.log(`Validated ${seen.size} files in ${file}`);
+  for (const name of fs.readdirSync(directory)) {
+    if (!archives.has(name) && name !== 'version.bundle') throw new Error(`Unexpected artifact: ${name}`);
+  }
+
+  // Validate every archive before restoring any files into the publishing checkout.
+  const restores = [];
+  for (const [filename, { dir, patterns, strip }] of archives) {
+    const file = path.join(directory, filename);
+    if (!fs.lstatSync(file).isFile()) throw new Error(`Expected a regular file: ${file}`);
+    const seen = new Set();
+    const filter = (name, entry) => {
+      const manifest = strip === 1 && name === 'package/package.json';
+      if (entry.type !== 'File' || (!manifest && !allowed(name, patterns))) {
+        throw new Error(`Unexpected ${entry.type}: ${name}`);
+      }
+      if (seen.has(name)) throw new Error(`Duplicate entry: ${name}`);
+      seen.add(name);
+      // Keep the checkout's manifest, since pnpm rewrites workspace dependencies.
+      return !manifest;
+    };
+    const listing = tar.list({ strict: true, onReadEntry: (entry) => filter(entry.path, entry) });
+    listing.on('ignoredEntry', (entry) => {
+      throw new Error(`Unsupported archive entry: ${entry.path}`);
+    });
+    const done = once(listing, 'end');
+    for await (const chunk of fs.createReadStream(file)) listing.write(chunk);
+    listing.end();
+    await done;
+    if (!seen.size || (strip && !seen.has('package/package.json'))) throw new Error(`Incomplete archive: ${file}`);
+    seen.clear();
+    restores.push({ file, cwd: path.join(values.extract || '.', dir), strip, filter, strict: true, keep: true });
+  }
+  console.log(`Validated ${archives.size} archives`);
 
   if (!values.extract && !values.restore) return;
-  const cwd = values.extract || '.';
-  if (values.extract) fs.mkdirSync(cwd, { mode: 0o700 });
-  seen.clear();
-  // Restore missing build outputs without overwriting files from the version commit.
-  await tar.extract({ ...options, file, cwd, keep: true });
-  console.log(`Extracted to ${cwd}`);
+  if (values.extract) fs.mkdirSync(values.extract, { mode: 0o700 });
+  for (const options of restores) {
+    if (values.extract) fs.mkdirSync(options.cwd, { recursive: true });
+    await tar.extract(options);
+  }
 }
 
 main().catch((error) => {
