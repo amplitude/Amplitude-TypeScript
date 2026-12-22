@@ -5,8 +5,9 @@ export interface Result {
   code: number;
   message: string;
   /**
-   * Transport status codes in attempt order, only when retries are exhausted.
-   * A zero means the SDK had no status code for that attempt.
+   * Transport status codes for every attempt, from the first through the last.
+   * Only present when retries are exhausted. Zero means no status was available.
+   * The SDK-generated 500 in `code` is excluded.
    */
-  statusCodes?: number[];
+  attemptStatusCodes?: number[];
 }

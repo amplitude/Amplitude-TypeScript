@@ -39,7 +39,7 @@ import { DelayedPayload, Payload } from '../types/payload';
 export interface Context {
   event: Event;
   attempts: number;
-  statusCodes?: number[];
+  attemptStatusCodes?: number[];
   callback: EventCallback;
   timeout: number;
   delay?: Delay;
@@ -148,7 +148,7 @@ export class Destination implements DestinationPlugin {
       const context = {
         event,
         attempts: 0,
-        callback: (result: Result) => resolve(result),
+        callback: resolve,
         timeout: 0,
       };
       if (isDelayedEvent(event)) {
@@ -218,14 +218,14 @@ export class Destination implements DestinationPlugin {
   removeEventsExceedFlushMaxRetries(list: Context[], statusCode?: number) {
     return list.filter((context) => {
       if (statusCode !== undefined) {
-        context.statusCodes ??= [];
-        context.statusCodes.push(statusCode);
+        context.attemptStatusCodes ||= [];
+        context.attemptStatusCodes.push(statusCode);
       }
       context.attempts += 1;
       if (context.attempts < this.config.flushMaxRetries) {
         return true;
       }
-      void this.fulfillRequest([context], 500, MAX_RETRIES_EXCEEDED_MESSAGE, context.statusCodes);
+      void this.fulfillRequest([context], 500, MAX_RETRIES_EXCEEDED_MESSAGE, context.attemptStatusCodes);
       return false;
     });
   }
@@ -287,11 +287,11 @@ export class Destination implements DestinationPlugin {
 
     const list: Context[] = [];
     const delayed: DelayedEventsById = {};
-    const later: Context[] = [];
     this.queue.forEach((context) => {
       if (context.timeout !== 0) {
-        later.push(context);
-      } else if (context.event.delay?.id) {
+        return;
+      }
+      if (context.event.delay?.id) {
         const delay = context.event.delay;
         delayed[delay.id] = delayed[delay.id] || [];
         delayed[delay.id].push(context);
@@ -500,8 +500,7 @@ export class Destination implements DestinationPlugin {
       this.config.loggerProvider.warn(getResponseBodyString(res));
     }
 
-    const tryable = this.removeEventsExceedFlushMaxRetries(retry, res.statusCode);
-    this.scheduleEvents(tryable);
+    this.scheduleEvents(this.removeEventsExceedFlushMaxRetries(retry, res.statusCode));
   }
 
   handlePayloadTooLargeResponse(res: PayloadTooLargeResponse, list: Context[]) {
@@ -515,8 +514,7 @@ export class Destination implements DestinationPlugin {
 
     this.config.flushQueueSize /= 2;
 
-    const tryable = this.removeEventsExceedFlushMaxRetries(list, res.statusCode);
-    this.scheduleEvents(tryable);
+    this.scheduleEvents(this.removeEventsExceedFlushMaxRetries(list, res.statusCode));
   }
 
   handleRateLimitResponse(res: RateLimitResponse, list: Context[]) {
@@ -546,21 +544,18 @@ export class Destination implements DestinationPlugin {
       this.config.loggerProvider.warn(getResponseBodyString(res));
     }
 
-    const tryable = this.removeEventsExceedFlushMaxRetries(retry, res.statusCode);
-    this.scheduleEvents(tryable);
+    this.scheduleEvents(this.removeEventsExceedFlushMaxRetries(retry, res.statusCode));
   }
 
   handleOtherResponse(list: Context[], statusCode?: number) {
-    const later = list.map((context) => {
+    list.forEach((context) => {
       context.timeout = context.attempts * this.retryTimeout;
-      return context;
     });
 
-    const tryable = this.removeEventsExceedFlushMaxRetries(later, statusCode);
-    this.scheduleEvents(tryable);
+    this.scheduleEvents(this.removeEventsExceedFlushMaxRetries(list, statusCode));
   }
 
-  fulfillRequest(list: Context[], code: number, message: string, statusCodes?: number[]) {
+  fulfillRequest(list: Context[], code: number, message: string, attemptStatusCodes?: number[]) {
     // Record diagnostics for dropped events (non-success status codes)
     if (!isSuccessStatusCode(code)) {
       this.diagnosticsClient?.increment('analytics.events.dropped', list.length);
@@ -576,8 +571,8 @@ export class Destination implements DestinationPlugin {
     this.removeEvents(list);
     list.forEach((context) => {
       const result = buildResult(context.event, code, message);
-      if (statusCodes) {
-        result.statusCodes = statusCodes;
+      if (attemptStatusCodes) {
+        result.attemptStatusCodes = attemptStatusCodes;
       }
       context.callback(result);
     });
