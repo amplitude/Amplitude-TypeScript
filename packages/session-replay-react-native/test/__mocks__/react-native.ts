@@ -29,6 +29,7 @@ const ampNativeSessionReplay = {
   }),
   getCustomSessionId: jest.fn(() => Promise.resolve(customSessionId)),
   setOptOut: jest.fn().mockResolvedValue(undefined),
+  recordLog: jest.fn(),
 };
 
 // Resolve on both architectures: NativeModules (old arch) and TurboModuleRegistry
