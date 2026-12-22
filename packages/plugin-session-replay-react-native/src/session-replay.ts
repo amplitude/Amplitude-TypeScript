@@ -8,9 +8,39 @@ import { NativeEventEmitter, EmitterSubscription, NativeModule } from 'react-nat
 
 import { PluginSessionReplayReactNative } from './native-module';
 import { VERSION } from './version';
-import { RecordLogLevel, SessionReplayConfig, getDefaultConfig } from './session-replay-config';
+import {
+  DEFAULT_QUALITY,
+  type QualityProfile,
+  RecordLogLevel,
+  SessionReplayConfig,
+  getDefaultConfig,
+} from './session-replay-config';
 
 type ResolvedSessionReplayConfig = Required<SessionReplayConfig>;
+
+const QUALITY_PROFILES: readonly QualityProfile[] = ['low', 'medium', 'high', 'auto'];
+
+/**
+ * Validate the capture quality before it crosses the native bridge.
+ * `getDefaultConfig()` supplies `DEFAULT_QUALITY`, but an explicit
+ * `quality: undefined` in the user's config still overwrites it in the merge,
+ * so `undefined` and `null` fall back to the default here. Values outside
+ * `QualityProfile` (possible from untyped JS) are logged and fall back too.
+ */
+function resolveQuality(quality: unknown): QualityProfile {
+  if (quality === undefined || quality === null) {
+    return DEFAULT_QUALITY;
+  }
+  if (typeof quality === 'string' && (QUALITY_PROFILES as readonly string[]).includes(quality)) {
+    return quality as QualityProfile;
+  }
+  console.warn(
+    `Unknown session replay quality ${JSON.stringify(quality)}; expected one of ${QUALITY_PROFILES.join(
+      ', ',
+    )}. Falling back to '${DEFAULT_QUALITY}'.`,
+  );
+  return DEFAULT_QUALITY;
+}
 
 export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, ReactNativeConfig> {
   name = '@amplitude/plugin-session-replay-react-native';
@@ -43,6 +73,8 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
     // `privacyConfig` (e.g. `{}`) is supplied, so fall back to `'medium'` rather
     // than forwarding `undefined` across the native bridge.
     const resolvedMaskLevel = this.sessionReplayConfig.privacyConfig.maskLevel ?? 'medium';
+    // `quality` is validated before it crosses the bridge too. iOS only.
+    const resolvedQuality = resolveQuality(this.sessionReplayConfig.quality);
     await PluginSessionReplayReactNative.setup(
       config.apiKey,
       config.deviceId,
@@ -55,6 +87,7 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
       // TODO(SDKRN-15): Migrate native bridge to accept the full privacyConfig object instead of a flat maskLevel string.
       resolvedMaskLevel,
       this.sessionReplayConfig.recordLogOptions,
+      resolvedQuality,
     );
     this.isInitialized = true;
     this.hasReportedRecordLogFailure = false;

@@ -44,6 +44,7 @@ import {
   setOptOut,
   teardown,
   AmpMaskView,
+  type QualityProfile,
 } from '@amplitude/session-replay-react-native';
 
 const g = global as unknown as {
@@ -60,6 +61,12 @@ const rnVersion = rnv ? `${rnv.major}.${rnv.minor}.${rnv.patch}` : 'unknown';
 // platform + architecture combination under test (e.g. "ios-newarch").
 const archMode = isTurboModule ? 'newarch' : 'oldarch';
 const verificationDeviceId = `${Platform.OS}-${archMode}`;
+
+// Capture quality (iOS only). Change to 'low' / 'medium' / 'auto' to compare.
+// The resolved value is printed by the native module ("Resolved quality: ...")
+// in the Xcode console when logLevel is 3 or higher. Simulators resolve 'auto'
+// to 'high'.
+const replayQuality: QualityProfile = 'high';
 
 // 1x1-ish red PNG used to put bitmap content into replay frames offline.
 const SAMPLE_IMG =
@@ -91,11 +98,12 @@ function HomeScreen({ navigation }: HomeProps): React.JSX.Element {
           sampleRate: 1,
           enableRemoteConfig: false,
           logLevel: 4,
+          quality: replayQuality,
         });
         await setSessionId(Date.now());
         await start();
         const sessionId = await getSessionId();
-        log('init() resolved deviceId=' + verificationDeviceId);
+        log('init() resolved deviceId=' + verificationDeviceId + ' quality=' + replayQuality);
         log('start() resolved');
         log('getSessionId() -> ' + String(sessionId));
 

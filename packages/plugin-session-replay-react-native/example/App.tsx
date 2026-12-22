@@ -288,6 +288,9 @@ function App(): React.JSX.Element {
       sampleRate: 1,
       logLevel: LogLevel.Debug,
       privacyConfig: { maskLevel: 'medium' },
+      // iOS only. Change to 'low' / 'medium' / 'auto' to compare; the native
+      // module logs "Resolved quality: ..." in the Xcode console.
+      quality: 'high',
     };
     (async () => {
       await init('YOUR-API-KEY', 'example_user_id', {

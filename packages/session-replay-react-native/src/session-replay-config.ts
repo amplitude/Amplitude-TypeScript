@@ -42,6 +42,25 @@ export interface RecordLogOptions {
 }
 
 /**
+ * Capture quality profile for session replay. **iOS only**: Android ignores
+ * this option.
+ *
+ * Lower profiles capture fewer frames per second and smaller, more compressed
+ * images, which uses less memory and CPU at the cost of replay fidelity.
+ *
+ * - `high`: 10 fps, full-resolution images (max 1920px). The default.
+ * - `medium`: 4 fps, images scaled to 75% (max 1280px).
+ * - `low`: 1 fps, images scaled to 50% (max 720px).
+ * - `auto`: pick a profile from the device model: `high` on A17-class devices
+ *   and newer, `medium` on A15/A16-class devices, `low` on older devices.
+ *   Simulators and unrecognized devices resolve to `high`.
+ */
+export type QualityProfile = 'low' | 'medium' | 'high' | 'auto';
+
+/** Capture quality used when `quality` is not set, or is set to an unknown value. */
+export const DEFAULT_QUALITY: QualityProfile = 'high';
+
+/**
  * Configuration for Session Replay React Native SDK
  */
 export interface SessionReplayConfig {
@@ -83,6 +102,15 @@ export interface SessionReplayConfig {
    * @default {}
    */
   privacyConfig?: PrivacyConfig;
+
+  /**
+   * Capture quality profile. **iOS only**; ignored on Android.
+   * Use `'auto'` or `'low'` to reduce memory and CPU use on older iPhones.
+   * When omitted it resolves to `'high'` at the native boundary.
+   * @default 'high'
+   * @see QualityProfile
+   */
+  quality?: QualityProfile;
 
   /**
    * Whether to opt out of session replay collection
@@ -142,6 +170,7 @@ export const getDefaultConfig: () => Required<Omit<SessionReplayConfigInternal, 
     // Baking it in here would make the deprecated top-level `maskLevel`
     // unreachable through the `?? 'medium'` fallback (silent privacy downgrade).
     privacyConfig: {},
+    quality: DEFAULT_QUALITY,
     sampleRate: 0,
     serverZone: 'US',
     sessionId: -1,

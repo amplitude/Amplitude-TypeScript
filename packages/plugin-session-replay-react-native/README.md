@@ -21,6 +21,7 @@ const config: SessionReplayConfig = {
     sampleRate: 1, // default 0
     logLevel: LogLevel.Warn, // default LogLevel.Warn
     privacyConfig: { maskLevel: 'medium' }, // 'medium' is the default
+    quality: 'high', // iOS only; 'high' is the default
 };
 await init('YOUR_API_KEY').promise;
 await add(new SessionReplayPlugin(config)).promise;
@@ -82,6 +83,32 @@ const config: SessionReplayConfig = {
     privacyConfig: { maskLevel: 'conservative' }, // mask all text and inputs
 };
 ```
+
+## Capture quality (iOS only)
+
+`quality` sets how much the iOS SDK captures. Lower profiles capture fewer
+frames per second and smaller, more compressed images, which reduces memory and
+CPU use at the cost of replay fidelity. It defaults to `'high'`.
+
+| Value | Frame rate | Image scale | Max image size |
+|---|---|---|---|
+| `'high'` (default) | 10 fps | 100% | 1920px |
+| `'medium'` | 4 fps | 75% | 1280px |
+| `'low'` | 1 fps | 50% | 720px |
+
+`'auto'` picks a profile from the device model: `'high'` on A17-class devices
+and newer, `'medium'` on A15/A16-class devices, and `'low'` on older devices.
+Simulators and unrecognized devices resolve to `'high'`.
+
+```js
+const config: SessionReplayConfig = {
+    quality: 'auto',
+};
+```
+
+If you see memory pressure or main-thread hangs on older iPhones, try `'auto'`
+or `'low'`. Android ignores this option. Unknown values log a warning and fall
+back to `'high'`.
 
 > **Note:** Third-party text renderers that bypass UIKit/Android's standard text views (for example `react-native-svg`, `@shopify/react-native-skia`) are not detected by automatic masking. Wrap such content in `<AmpMaskView mask="amp-mask">` to mask it manually.
 

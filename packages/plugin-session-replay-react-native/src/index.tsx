@@ -5,6 +5,7 @@ export {
   type PrivacyConfig,
   type RecordLogLevel,
   type RecordLogOptions,
+  type QualityProfile,
 } from './session-replay-config';
 
 export { AmpMaskView } from './app-mask-view';

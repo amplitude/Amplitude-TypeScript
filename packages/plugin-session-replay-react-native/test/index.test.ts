@@ -226,3 +226,70 @@ describe('SessionReplayPlugin.recordLog', () => {
     expect(nativeRecordLogMock).not.toHaveBeenCalled();
   });
 });
+
+describe('SessionReplayPlugin.setup forwards quality to native', () => {
+  const baseConfig = {
+    apiKey: 'test-api-key',
+    deviceId: 'test-device',
+    sessionId: 12345,
+    serverZone: 'US' as const,
+  };
+  let warnSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    nativeSetupMock.mockClear();
+    warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  const qualityArg = () => nativeSetupMock.mock.calls[0][10];
+
+  it('defaults quality to high in the default config', () => {
+    expect(getDefaultConfig().quality).toBe('high');
+  });
+
+  it('defaults to high as the 11th positional argument when quality is not set', async () => {
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(baseConfig as never, {} as never);
+    expect(nativeSetupMock.mock.calls[0]).toHaveLength(11);
+    expect(qualityArg()).toBe('high');
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(['low', 'medium', 'high', 'auto'] as const)('forwards quality %p', async (quality) => {
+    const plugin = new SessionReplayPlugin({ quality });
+    await plugin.setup(baseConfig as never, {} as never);
+    expect(qualityArg()).toBe(quality);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(['ultra', 'LOW', '', 3])('warns and falls back to high for an invalid quality %p', async (quality) => {
+    // Simulates an untyped JS caller passing a value outside `QualityProfile`.
+    const plugin = new SessionReplayPlugin({ quality: quality as never });
+    await plugin.setup(baseConfig as never, {} as never);
+    expect(qualityArg()).toBe('high');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown session replay quality'));
+  });
+
+  it('falls back to high without a warning for a null quality', async () => {
+    const plugin = new SessionReplayPlugin({ quality: null as never });
+    await plugin.setup(baseConfig as never, {} as never);
+    expect(qualityArg()).toBe('high');
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps maskLevel 9th and recordLogOptions 10th when quality is set', async () => {
+    const plugin = new SessionReplayPlugin({
+      quality: 'low',
+      privacyConfig: { maskLevel: 'light' },
+      recordLogOptions: { logCountThreshold: 50 },
+    });
+    await plugin.setup(baseConfig as never, {} as never);
+    expect(nativeSetupMock.mock.calls[0][8]).toBe('light');
+    expect(nativeSetupMock.mock.calls[0][9]).toEqual({ logCountThreshold: 50 });
+    expect(qualityArg()).toBe('low');
+  });
+});
