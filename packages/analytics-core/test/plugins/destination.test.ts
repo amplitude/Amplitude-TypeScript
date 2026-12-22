@@ -7,12 +7,13 @@ import { Response } from '../../src/types/response';
 import { API_KEY, useDefaultConfig } from '../helpers/default';
 import {
   INVALID_API_KEY,
+  MAX_RETRIES_EXCEEDED_MESSAGE,
   MISSING_API_KEY_MESSAGE,
   SUCCESS_MESSAGE,
   UNEXPECTED_ERROR_MESSAGE,
 } from '../../src/types/messages';
 import { uuidPattern } from '../helpers/util';
-import { DiagnosticsClient, RequestMetadata } from '../../src';
+import { BaseTransport, DiagnosticsClient, RequestMetadata } from '../../src';
 import { TrackEvent } from '../../src/types/event/event';
 import { Delay } from '../../src/types/event/base-event';
 import { AMPLITUDE_SERVER_URL } from '../../src/types/constants';
@@ -1857,6 +1858,64 @@ describe('destination', () => {
       expect(transportProvider.send).toHaveBeenCalledTimes(2);
     });
 
+    test.each([
+      [0, 0],
+      [503, 503],
+      [503, 0],
+      [0, 503],
+      [400, 429],
+      [429, 408],
+    ])('should return status codes in attempt order after exhausting retries (%i then %i)', async (first, last) => {
+      const send = jest.fn();
+      for (const code of [first, last]) {
+        if (code === 0) {
+          send.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        } else {
+          send.mockResolvedValueOnce(new BaseTransport().buildResponse({ code }));
+        }
+      }
+      const destination = new Destination();
+      await destination.setup({
+        ...useDefaultConfig(),
+        flushMaxRetries: 2,
+        flushIntervalMillis: 1,
+        transportProvider: { send },
+      });
+
+      const event = { event_type: 'event_type' };
+      const result = await destination.execute(event);
+
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(result).toEqual({ event, code: 500, message: MAX_RETRIES_EXCEEDED_MESSAGE, statusCodes: [first, last] });
+      expect(destination.queue).toHaveLength(0);
+    });
+
+    test('should keep separate status histories when a batch splits', async () => {
+      const transport = new BaseTransport();
+      const send = jest
+        .fn()
+        .mockResolvedValueOnce(transport.buildResponse({ code: 413 }))
+        .mockResolvedValueOnce(transport.buildResponse({ code: 503 }))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const destination = new Destination();
+      await destination.setup({
+        ...useDefaultConfig(),
+        flushQueueSize: 2,
+        flushMaxRetries: 2,
+        flushIntervalMillis: 1,
+        transportProvider: { send },
+      });
+
+      const [first, second] = await Promise.all([
+        destination.execute({ event_type: 'event_1' }),
+        destination.execute({ event_type: 'event_2' }),
+      ]);
+
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(first.statusCodes).toEqual([413, 503]);
+      expect(second.statusCodes).toEqual([413, 0]);
+    });
+
     test('should handle retry for 500 error', async () => {
       class Http {
         send = jest
@@ -1874,14 +1933,16 @@ describe('destination', () => {
       const transportProvider = new Http();
       const destination = new Destination();
       destination.retryTimeout = 10;
+      const warn = jest.fn();
       const config = {
         ...useDefaultConfig(),
         flushQueueSize: 2,
         flushIntervalMillis: 500,
+        loggerProvider: { ...getMockLogger(), warn },
         transportProvider,
       };
       await destination.setup(config);
-      await Promise.all([
+      const results = await Promise.all([
         destination.execute({
           event_type: 'event_type',
         }),
@@ -1889,6 +1950,11 @@ describe('destination', () => {
           event_type: 'event_type',
         }),
       ]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('code: 500,'));
+      for (const result of results) {
+        expect(result.code).toBe(200);
+        expect(result).not.toHaveProperty('statusCodes');
+      }
       expect(destination.queue.length).toBe(0);
       expect(transportProvider.send).toHaveBeenCalledTimes(2);
     });
