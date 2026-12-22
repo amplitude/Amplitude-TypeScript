@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ad blocker check · Amplitude Browser SDK</title>
+    <style>
+      body {
+        margin: 0 auto;
+        max-width: 740px;
+        padding: 36px 20px;
+        background: #f6f8fc;
+        color: #17243d;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      h1 { font-size: 1.85rem; margin: 6px 0; }
+      h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+      p { margin: 6px 0 16px; color: #485974; }
+      small { color: #2652b3; font-weight: 650; }
+      button {
+        font: inherit;
+        font-weight: 600;
+        color: white;
+        background: #2354c4;
+        border: 1px solid #2354c4;
+        border-radius: 8px;
+        padding: 9px 16px;
+        cursor: pointer;
+      }
+      button:enabled:hover { filter: brightness(.94); }
+      button:disabled { opacity: .6; cursor: default; }
+      section { margin-top: 20px; padding: 18px; background: white; border: 1px solid #d4deef; border-radius: 12px; }
+      section h2 { margin: 0; }
+      code, pre { font: 14px/1.6 ui-monospace, monospace; overflow-wrap: anywhere; }
+      pre { background: #16243e; color: #e9f1ff; padding: 16px; border-radius: 8px; overflow-x: auto; }
+      #result { margin: 8px 0 0; padding: 0; background: none; color: #364966; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <small>Amplitude Browser SDK · Local test</small>
+    <h1>Ad blocker check</h1>
+    <p>
+      Send an <code>Ad Blocker Test</code> event to the Amplitude project configured in
+      <code>.env</code>. The Browser SDK uses its default retry settings.
+    </p>
+    <button id="send" disabled>Send event</button>
+    <section aria-live="polite">
+      <h2 id="verdict">Ready to test</h2>
+      <pre id="result">Click Send event to see the result from track().promise.</pre>
+    </section>
+    <h2>Block the request in your browser</h2>
+    <p>
+      Click <strong>Send event</strong> to verify HTTP 200. In Chrome DevTools, open Network,
+      right-click the <code>httpapi</code> request and select <strong>Block request URL</strong>.
+      Keep DevTools open and send again. Remove the rule when done.
+    </p>
+    <p>
+      A zero on every attempt can also mean a network failure. Check the Network panel to confirm
+      whether the browser blocked the request.
+    </p>
+    <h2>Check the attempt history</h2>
+    <p>
+      After retries run out, <code>result.code</code> is always 500. Only
+      <code>attemptStatusCodes</code> shows the individual attempts, including the last one.
+      Successful uploads omit this field.
+    </p>
+    <pre><code>const result = await amplitude.track('Ad Blocker Test').promise;
+const codes = result.attemptStatusCodes;
+if (codes?.length &amp;&amp; codes.every(code =&gt; code === 0)) {
+  console.warn('Possible ad blocker or network failure');
+}</code></pre>
+    <script type="module">
+      import * as amplitude from '@amplitude/analytics-browser';
+
+      const apiKey = import.meta.env.VITE_AMPLITUDE_API_KEY;
+      const button = document.querySelector('#send');
+      const verdict = document.querySelector('#verdict');
+      const result = document.querySelector('#result');
+
+      if (!apiKey) {
+        verdict.textContent = 'Missing API key';
+        result.textContent = 'Set VITE_AMPLITUDE_API_KEY in .env and restart Vite.';
+      } else {
+        button.disabled = false;
+      }
+
+      let ready;
+      button.onclick = async () => {
+        button.disabled = true;
+        verdict.textContent = 'Sending event…';
+        result.textContent = 'Waiting for the SDK to finish any retries.';
+        try {
+          // Keep other SDK requests out of the Network panel during the test.
+          ready ??= amplitude.init(apiKey, {
+            autocapture: false,
+            remoteConfig: { fetchRemoteConfig: false },
+            enableDiagnostics: false,
+          }).promise;
+          await ready;
+          const { code, message, attemptStatusCodes } = await amplitude.track('Ad Blocker Test').promise;
+          result.textContent = JSON.stringify({ code, message, attemptStatusCodes }, null, 2);
+          if (attemptStatusCodes?.length && attemptStatusCodes.every(status => status === 0)) {
+            verdict.textContent = 'Possible ad blocker or network failure';
+          } else if (attemptStatusCodes?.some(status => status >= 500 && status < 600)) {
+            verdict.textContent = 'Server error during upload';
+          } else {
+            verdict.textContent = code === 200 ? 'Upload succeeded' : 'Upload failed';
+          }
+        } catch (error) {
+          verdict.textContent = 'Could not run the test';
+          result.textContent = String(error);
+        } finally {
+          button.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>
