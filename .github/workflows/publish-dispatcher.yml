@@ -42,8 +42,8 @@ permissions:
   contents: read
 
 jobs:
-  version:
-    name: Version
+  build-and-version:
+    name: Build and version
     runs-on: ubuntu-latest
     outputs:
       source-sha: ${{ steps.source.outputs.commit }}
