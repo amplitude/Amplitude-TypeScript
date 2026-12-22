@@ -179,7 +179,7 @@ jobs:
           pnpm deploy:version "${args[@]}" --create-release github
 
       - name: Verify Lerna created a version commit
-        if: ${{ !inputs.skipLernaVersion }}
+        if: inputs.releaseType != 'dry-run' && !inputs.skipLernaVersion
         env:
           SOURCE_SHA: ${{ steps.source.outputs.commit }}
         run: |
@@ -188,13 +188,14 @@ jobs:
             exit 1
           fi
 
-      # Recovery runs publish the existing commit without creating another one.
+      # Recovery runs and dry runs with no changes use the source commit.
       - name: Record publish commit
         id: version
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # The private GTM wrapper embeds both SDK bundles and has no Lerna version hook on release.
       - name: Build GTM wrapper from versioned bundles
+        if: inputs.skipLernaVersion || steps.version.outputs.sha != steps.source.outputs.commit
         shell: bash
         env:
           RECOVERY: ${{ inputs.skipLernaVersion }}
@@ -211,7 +212,7 @@ jobs:
           pnpm --dir packages/gtm-snippet build
 
       - name: Bundle the unpushed dry-run commit
-        if: inputs.releaseType == 'dry-run'
+        if: inputs.releaseType == 'dry-run' && steps.version.outputs.sha != steps.source.outputs.commit
         env:
           SOURCE_SHA: ${{ steps.source.outputs.commit }}
         run: git bundle create version.bundle HEAD "^$SOURCE_SHA"
@@ -249,7 +250,11 @@ jobs:
             echo
             echo "The ZIP contains \`package-builds.tar\` for commit \`$VERSION_SHA\`."
             if [ "$RELEASE_TYPE" = dry-run ]; then
-              echo "It also includes \`version.bundle\` for checking out the unpushed commit."
+              if [ -f version.bundle ]; then
+                echo "It also includes \`version.bundle\` for checking out the unpushed commit."
+              else
+                echo "No version commit was created. The dry run uses the source commit."
+              fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -277,7 +282,7 @@ jobs:
           merge-multiple: true
 
       - name: Check out the local dry-run version
-        if: inputs.releaseType == 'dry-run'
+        if: inputs.releaseType == 'dry-run' && needs.build-and-version.outputs.sha != needs.build-and-version.outputs.source-sha
         env:
           VERSION_SHA: ${{ needs.build-and-version.outputs.sha }}
         run: |
