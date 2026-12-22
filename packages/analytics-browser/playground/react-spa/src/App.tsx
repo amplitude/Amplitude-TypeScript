@@ -5,7 +5,7 @@ import {
     Routes,
     NavLink,
     HashRouter
-  } from "react-router-dom";
+  } from "react-router";
 
 import Home from "./Home";
 import Other from "./Other";

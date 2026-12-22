@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, useNavigate } from 'react-router-dom';
-import { NuqsAdapter } from 'nuqs/adapters/react-router/v6';
+import { BrowserRouter, useNavigate } from 'react-router';
+import { NuqsAdapter } from 'nuqs/adapters/react-router/v7';
 import { parseAsInteger, useQueryState } from 'nuqs';
 import { createInstance, Types } from '@amplitude/analytics-browser';
 import './styles.css';
