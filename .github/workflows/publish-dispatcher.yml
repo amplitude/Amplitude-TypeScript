@@ -1,0 +1,361 @@
+name: Publish Dispatcher v2
+run-name: ${{ inputs.releaseType == 'dry-run' && 'Dry run from main' || format('Publish from {0}', inputs.releaseType) }}
+
+on:
+  # The picker selects the workflow revision. Dry runs always build main.
+  workflow_dispatch:
+    inputs:
+      releaseType:
+        description: Preview main without publishing
+        type: choice
+        required: true
+        default: dry-run
+        options:
+          - dry-run
+
+  # Release callers select the SDK branch explicitly.
+  workflow_call:
+    inputs:
+      releaseType:
+        description: SDK branch to publish (main or prerelease)
+        type: string
+        required: true
+      skipLernaVersion:
+        description: Skip Lerna commit and tag creation.
+        type: boolean
+        default: false
+    secrets:
+      AMPLITUDE_DEV_EXP_APP_ID:
+        required: false
+      AMPLITUDE_DEV_EXP_PRIVATE_KEY:
+        required: false
+      AWS_ROLE_ARN:
+        required: false
+      S3_BUCKET_NAME:
+        required: false
+
+env:
+  # The branch to version and publish. Only 'main' or 'prerelease' are permitted.
+  BRANCH: ${{ inputs.releaseType == 'prerelease' && 'prerelease' || 'main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-version:
+    name: Build and version
+    runs-on: ubuntu-latest
+    outputs:
+      source-sha: ${{ steps.source.outputs.commit }}
+      sha: ${{ steps.version.outputs.sha }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Validate release type
+        if: ${{ !(inputs.releaseType == 'main' || inputs.releaseType == 'prerelease' || inputs.releaseType == 'dry-run') }}
+        run: |
+          echo "::error::Invalid releaseType. Expected main, prerelease, or dry-run."
+          exit 1
+
+      - name: Check out main branch
+        if: inputs.releaseType == 'main' || inputs.releaseType == 'dry-run'
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: amplitude/Amplitude-TypeScript
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out prerelease branch
+        if: inputs.releaseType == 'prerelease'
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: amplitude/Amplitude-TypeScript
+          ref: refs/heads/prerelease
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Record source commit
+        id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24.x
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      # Checks that packages exist on NPM to avoid the inconvenience of NPM publish
+      # failing because one of the packages is not published yet.
+      - name: Verify packages exist on npm
+        run: pnpm deploy:publish:check-packages
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build --ignore @amplitude/gtm-snippet
+
+      - name: Run unit tests
+        if: inputs.releaseType != 'dry-run'
+        run: pnpm test:unit
+
+      - name: Lint packages
+        run: pnpm lint
+
+      # Verify that branch didn't fall behind during the workflow.
+      # If it did, abort this workflow and run a new one
+      - name: Verify local and remote branches still point to the built commit
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        run: |
+          if [ "$(git symbolic-ref HEAD)" != "refs/heads/$BRANCH" ] || [ "$(git rev-parse HEAD)" != "$SOURCE_SHA" ]; then
+            echo "::error::The branch or commit changed during the build"
+            exit 1
+          fi
+          remote_sha=$(git ls-remote --exit-code origin "refs/heads/$BRANCH" | cut -f1)
+          if [ "$remote_sha" != "$SOURCE_SHA" ]; then
+            echo "::error::origin/$BRANCH changed during the build. Start a new run to build the latest commit."
+            exit 1
+          fi
+
+      - name: Verify prerelease is strictly ahead of main
+        if: inputs.releaseType == 'prerelease'
+        run: |
+          git fetch --no-tags origin refs/heads/main
+          if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "::error::prerelease must include the latest main commit. Update prerelease and retry."
+            exit 1
+          fi
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "::error::prerelease and main point to the same commit. There are no prerelease commits to publish."
+            exit 1
+          fi
+
+      - name: Configure Git for versioning
+        run: |
+          git config user.name amplitude-sdk-dev
+          git config user.email 249154226+amplitude-sdk-dev@users.noreply.github.com
+
+      - name: Generate GitHub App token
+        if: inputs.releaseType != 'dry-run' && !inputs.skipLernaVersion
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          owner: amplitude
+          repositories: Amplitude-TypeScript
+          app-id: ${{ secrets.AMPLITUDE_DEV_EXP_APP_ID }}
+          private-key: ${{ secrets.AMPLITUDE_DEV_EXP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Version packages with Lerna
+        if: ${{ !inputs.skipLernaVersion }}
+        shell: bash
+        env:
+          DRY_RUN_MODE: ${{ inputs.releaseType == 'dry-run' }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          args=(-y --no-private --allow-branch "$BRANCH")
+          if [[ "$DRY_RUN_MODE" == true ]]; then
+            # Keep the commit, tags and changelogs local to the runner.
+            pnpm deploy:version "${args[@]}" --no-push
+            exit 0
+          fi
+
+          # Prerelease builds are tagged with a UTC timestamp to avoid collisions.
+          if [[ "$BRANCH" == prerelease ]]; then
+            # Share one UTC timestamp across the packages selected by Lerna.
+            args+=(--conventional-prerelease --preid "prerelease.$(date -u +%Y%m%d%H%M)")
+          fi
+
+          # Scope the ruleset bypass credentials to Lerna's commit and tag push.
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)" \
+          pnpm deploy:version "${args[@]}" --create-release github
+
+      - name: Verify Lerna created a version commit
+        if: ${{ !inputs.skipLernaVersion }}
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]; then
+            echo "::error::Lerna did not create a version commit"
+            exit 1
+          fi
+
+      # Recovery runs publish the existing commit without creating another one.
+      - name: Record publish commit
+        id: version
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # The private GTM wrapper embeds both SDK bundles and has no Lerna version hook on release.
+      - name: Build GTM wrapper from versioned bundles
+        shell: bash
+        env:
+          RECOVERY: ${{ inputs.skipLernaVersion }}
+        run: |
+          if [[ "$RECOVERY" != true ]]; then
+            manifest=packages/analytics-browser/package.json
+            previous=$(git show "HEAD^:$manifest" | jq -er '.version')
+            current=$(jq -er '.version' "$manifest")
+            if [[ "$previous" == "$current" ]]; then
+              echo "Skipping GTM because analytics-browser stayed at $current"
+              exit 0
+            fi
+          fi
+          pnpm --dir packages/gtm-snippet build
+
+      - name: Bundle the unpushed dry-run commit
+        if: inputs.releaseType == 'dry-run'
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        run: git bundle create version.bundle HEAD "^$SOURCE_SHA"
+
+      # Dry runs build main but test the archive script from the dispatched revision.
+      - name: Load archive script for dry run
+        if: inputs.releaseType == 'dry-run'
+        run: |
+          # The dispatch commit may no longer be on a branch after a force-push.
+          git fetch --no-tags origin "$GITHUB_SHA"
+          git restore --source="$GITHUB_SHA" --worktree -- scripts/publish/archive-package-builds.js
+
+      - name: Archive versioned package outputs
+        run: node scripts/publish/archive-package-builds.js
+
+      # Saves the NPM built packages so the next job can publish them to NPM
+      - name: Upload package builds
+        id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: package-builds-${{ steps.version.outputs.sha }}-${{ github.run_attempt }}
+          path: |
+            package-builds.tar
+            version.bundle
+          if-no-files-found: error
+
+      - name: Provide link to package builds produced in "Upload package builds" step
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          VERSION_SHA: ${{ steps.version.outputs.sha }}
+          RELEASE_TYPE: ${{ inputs.releaseType }}
+        run: |
+          {
+            echo "### [Download all built packages (ZIP)]($ARTIFACT_URL)"
+            echo
+            echo "The ZIP contains \`package-builds.tar\` for commit \`$VERSION_SHA\`."
+            if [ "$RELEASE_TYPE" = dry-run ]; then
+              echo "It also includes \`version.bundle\` for checking out the unpushed commit."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: 'Publish SDK packages'
+    needs: build-and-version
+    if: ${{ !cancelled() && needs.build-and-version.result == 'success' && needs.build-and-version.outputs.sha != '' }}
+    runs-on: ubuntu-latest
+    # TODO: before commiting this, change this to just "amplitude-typescript-publish" and create that environment in amplitude-typescript-publish
+    environment: ${{ inputs.releaseType == 'dry-run' && 'amplitude-typescript-dry-run' || 'amplitude-typescript-publish' }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          repository: amplitude/Amplitude-TypeScript
+          ref: ${{ inputs.releaseType == 'dry-run' && needs.build-and-version.outputs.source-sha || needs.build-and-version.outputs.sha }}
+          persist-credentials: false
+
+      - name: Restore package builds from version job output
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.build-and-version.outputs.artifact-id }}
+          merge-multiple: true
+
+      - name: Check out the local dry-run version
+        if: inputs.releaseType == 'dry-run'
+        env:
+          VERSION_SHA: ${{ needs.build-and-version.outputs.sha }}
+        run: |
+          git fetch ./version.bundle HEAD
+          git checkout --detach "$VERSION_SHA"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24.x
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # ============================================================================
+      # TODO AFTER MERGE TO MAIN
+      # Once main has extract-package-builds.js and the tar dependency, remove the
+      # next two dry-run steps and the TOOLS variable from the restore step.
+      # All runs can then use: node scripts/publish/extract-package-builds.js --restore
+      # Also remove the .publish-tools/ prefix from the final dry-run comparison.
+      # ============================================================================
+      - name: (TEMPORARY) Check out dry-run validation tools
+        if: inputs.releaseType == 'dry-run'
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .publish-tools
+          persist-credentials: false
+
+      - name: (TEMPORARY) Install dry-run validation tools
+        if: inputs.releaseType == 'dry-run'
+        working-directory: .publish-tools
+        run: pnpm --filter . install --frozen-lockfile --ignore-scripts
+      # ============================================================================
+      
+      - name: Validate and restore versioned package outputs
+        env:
+          TOOLS: ${{ inputs.releaseType == 'dry-run' && '.publish-tools' || '.' }}
+        run: node "$TOOLS/scripts/publish/extract-package-builds.js" --restore
+
+      - name: Check AWS role for release uploads
+        if: inputs.releaseType != 'dry-run'
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$AWS_ROLE_ARN" ]; then
+            echo "::error::Set AWS_ROLE_ARN for release uploads"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials for release uploads
+        if: inputs.releaseType != 'dry-run'
+        uses: aws-actions/configure-aws-credentials@99214aa6889fcddfa57764031d71add364327e59 # v6.1.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-west-2
+
+      # pnpm runs publish hooks even with --dry-run. Skip them to prevent S3 writes.
+      - name: Publish packages (dry-run)
+        if: inputs.releaseType == 'dry-run'
+        run: pnpm deploy:publish --dry-run --ignore-scripts --report-summary
+
+      - name: Publish packages
+        if: inputs.releaseType != 'dry-run'
+        env:
+          S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
+        run: |
+          if [ "$BRANCH" = prerelease ]; then
+            pnpm deploy:publish --tag prerelease
+          else
+            pnpm deploy:publish
+          fi
+
+      - name: Compare dry-run tarballs with npm latest
+        if: inputs.releaseType == 'dry-run'
+        run: node .publish-tools/scripts/publish/validate-npm-tarballs.js
