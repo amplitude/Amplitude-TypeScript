@@ -346,9 +346,9 @@ export class NetworkObserver {
      * and make sure another developer who is an expert reviews this change throughly
      */
     xhrProto.open = function (...args: any[]) {
-      const xhrSafe = this as unknown as AmplitudeXMLHttpRequestSafe;
-      const [method, url] = args as [string, string | URL];
       try {
+        const xhrSafe = this as unknown as AmplitudeXMLHttpRequestSafe;
+        const [method, url] = args as [string, string | URL];
         /* istanbul ignore next */
         xhrSafe.$$AmplitudeAnalyticsEvent = {
           method,
@@ -363,7 +363,7 @@ export class NetworkObserver {
         );
       }
       // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-      return originalXhrOpen.apply(xhrSafe, args as any);
+      return originalXhrOpen.apply(this, args as any);
     };
 
     /**
@@ -375,51 +375,52 @@ export class NetworkObserver {
     // allow "any" type for args to reflect how it's used in the browser
     /* eslint-disable-next-line @typescript-eslint/no-unsafe-argument */
     xhrProto.send = function (...args: any[]) {
-      // eslint-disable-next-line @typescript-eslint/no-this-alias
-      const xhrUnsafe = this;
-      const xhrSafe = xhrUnsafe as unknown as AmplitudeXMLHttpRequestSafe;
-      const getJson = NetworkObserver.createXhrJsonParser(xhrUnsafe, networkObserverContext);
-      const body = args[0] as XMLHttpRequestBodyInitSafe;
-      const requestEvent = xhrSafe.$$AmplitudeAnalyticsEvent;
+      try {
+        const xhrSafe = this as unknown as AmplitudeXMLHttpRequestSafe;
+        const requestEvent = xhrSafe.$$AmplitudeAnalyticsEvent;
 
-      // if xhrSafe.$$AmplitudeAnalyticsEvent is not set, it means that
-      // the xhr.open method was called before we monkey-patched XHR and
-      // the event is missed
-      if (xhrSafe.$$AmplitudeAnalyticsEvent) {
-        xhrSafe.addEventListener('loadend', function () {
-          try {
-            const responseHeaders = xhrSafe.getAllResponseHeaders();
-            const responseBodySize = xhrSafe.getResponseHeader('content-length');
+        // Requests opened before XHR was patched have no event to track.
+        if (requestEvent) {
+          const getJson = NetworkObserver.createXhrJsonParser(this, networkObserverContext);
+          const body = args[0] as XMLHttpRequestBodyInitSafe;
+          xhrSafe.addEventListener('loadend', function () {
+            try {
+              const responseHeaders = xhrSafe.getAllResponseHeaders();
+              const responseBodySize = xhrSafe.getResponseHeader('content-length');
 
-            const responseWrapper = new ResponseWrapperXhr(
-              xhrSafe.status,
-              responseHeaders,
+              const responseWrapper = new ResponseWrapperXhr(
+                xhrSafe.status,
+                responseHeaders,
+                /* istanbul ignore next */
+                responseBodySize ? parseInt(responseBodySize, 10) : undefined,
+                getJson,
+              );
+              const requestWrapper = new RequestWrapperXhr(body, requestEvent.headers);
+              requestEvent.status = xhrSafe.status;
+              networkObserverContext.handleNetworkRequestEvent(
+                'xhr',
+                { url: requestEvent.url, method: requestEvent.method },
+                requestWrapper,
+                responseWrapper,
+                undefined,
+                requestEvent.startTime,
+                requestEvent.durationStart,
+              );
+            } catch (err) {
               /* istanbul ignore next */
-              responseBodySize ? parseInt(responseBodySize, 10) : undefined,
-              getJson,
-            );
-            const requestHeaders = xhrSafe.$$AmplitudeAnalyticsEvent.headers;
-            const requestWrapper = new RequestWrapperXhr(body, requestHeaders);
-            requestEvent.status = xhrSafe.status;
-            networkObserverContext.handleNetworkRequestEvent(
-              'xhr',
-              { url: requestEvent.url, method: requestEvent.method },
-              requestWrapper,
-              responseWrapper,
-              undefined,
-              requestEvent.startTime,
-              requestEvent.durationStart,
-            );
-          } catch (err) {
-            /* istanbul ignore next */
-            safeInvoke(() =>
-              networkObserverContext.logger?.debug('an unexpected error occurred while handling xhr send', err),
-            );
-          }
-        });
+              safeInvoke(() =>
+                networkObserverContext.logger?.debug('an unexpected error occurred while handling xhr send', err),
+              );
+            }
+          });
+        }
+      } catch (err) {
+        safeInvoke(() =>
+          networkObserverContext.logger?.debug('an unexpected error occurred while setting up xhr send', err),
+        );
       }
       /* eslint-disable-next-line @typescript-eslint/no-unsafe-argument */
-      return originalXhrSend.apply(xhrSafe, args as any);
+      return originalXhrSend.apply(this, args as any);
     };
 
     /**
