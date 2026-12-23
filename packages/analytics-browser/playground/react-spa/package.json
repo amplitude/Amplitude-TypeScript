@@ -44,5 +44,9 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
+  },
+  "resolutions": {
+    "cross-spawn": "7.1.2",
+    "websocket-driver": "0.8.3"
   }
 }
