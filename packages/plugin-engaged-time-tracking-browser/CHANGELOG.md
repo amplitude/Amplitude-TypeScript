@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.1.5](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-engaged-time-tracking-browser@1.1.4...@amplitude/plugin-engaged-time-tracking-browser@1.1.5) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/plugin-engaged-time-tracking-browser
+
+
+
+
+
 ## [1.1.4](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-engaged-time-tracking-browser@1.1.3...@amplitude/plugin-engaged-time-tracking-browser@1.1.4) (2026-12-21)
 
 **Note:** Version bump only for package @amplitude/plugin-engaged-time-tracking-browser

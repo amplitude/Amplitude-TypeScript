@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.56.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.56.0...@amplitude/session-replay-browser@1.56.1) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/session-replay-browser
+
+
+
+
+
 # [1.56.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.6...@amplitude/session-replay-browser@1.56.0) (2026-12-21)
 
 
