@@ -33,25 +33,46 @@ export const isElementPointerCursor = (element: EventTarget | null, actionType: 
   return computedStyle?.getPropertyValue('cursor') === 'pointer';
 };
 
-export const isUrlAllowed = (autocaptureOptions: ElementInteractionsOptions): boolean => {
+/**
+ * Whether autocapture tracks interactions on `url`: the exclude list wins, and a non-empty allow list must match.
+ *
+ * Part of the public API (see `src/index.ts`). `url` defaults to `window.location.href`; pass another URL to check
+ * a page other than the current one. Pass `pageUrlExcludelist` entries as strings or regular expressions: like the
+ * plugin's own checks, this doesn't convert `{ pattern }` entries (the plugin converts them once at setup).
+ */
+export const isUrlAllowed = (
+  autocaptureOptions: ElementInteractionsOptions,
+  url: string = window.location.href,
+): boolean => {
   const { pageUrlAllowlist, pageUrlExcludelist } = autocaptureOptions;
 
   // check if the URL is in the excludelist
   if (
     pageUrlExcludelist &&
     pageUrlExcludelist.length > 0 &&
-    isUrlMatchAllowlist(window.location.href, pageUrlExcludelist as (string | RegExp)[])
+    isUrlMatchAllowlist(url, pageUrlExcludelist as (string | RegExp)[])
   ) {
     return false;
   }
 
   // check if the URL is in the allow list
-  if (!isUrlMatchAllowlist(window.location.href, pageUrlAllowlist)) {
+  if (!isUrlMatchAllowlist(url, pageUrlAllowlist)) {
     return false;
   }
 
   return true;
 };
+
+/** `type` attribute values whose elements autocapture never tracks, whatever the allowlists say. */
+const UNTRACKED_INPUT_TYPES = ['hidden', 'password'];
+
+/**
+ * Whether autocapture never tracks `element` because of its `type` attribute (hidden and password inputs).
+ *
+ * Part of the public API (see `src/index.ts`).
+ */
+export const isUntrackedInputType = (element: Element): boolean =>
+  UNTRACKED_INPUT_TYPES.includes(String(element.getAttribute('type')).toLowerCase());
 
 export const createShouldTrackEvent = (
   autocaptureOptions: ElementInteractionsOptions,
@@ -75,15 +96,8 @@ export const createShouldTrackEvent = (
       return false;
     }
 
-    /* istanbul ignore next */
-    const elementType = String(element?.getAttribute('type')) || '';
-    if (typeof elementType === 'string') {
-      switch (elementType.toLowerCase()) {
-        case 'hidden':
-          return false;
-        case 'password':
-          return false;
-      }
+    if (isUntrackedInputType(element)) {
+      return false;
     }
 
     /* istanbul ignore if */
@@ -214,13 +228,17 @@ export const querySelectUniqueElements = (root: Element | Document, selectors: s
   return [];
 };
 
-// Similar as element.closest, but works with multiple selectors.
-//
-// Top-level dispatch: the light-DOM path is the pre-shadow implementation;
-// shadow piercing is a separate walk.
+/**
+ * Similar to `element.closest`, but works with multiple selectors: the element autocapture credits for an interaction
+ * on `element`. With `shadow` enabled it walks up across open shadow boundaries, at most `shadow.maxDepth` of them.
+ *
+ * Top-level dispatch: the light-DOM path is the pre-shadow implementation; shadow piercing is a separate walk.
+ *
+ * Part of the public API (see `src/index.ts`).
+ */
 export const getClosestElement = (
   element: Element | null,
-  selectors: string[],
+  selectors: readonly string[],
   shadow: ShadowMode = SHADOW_OFF,
 ): Element | null => {
   if (shadow.enabled) {
@@ -230,7 +248,7 @@ export const getClosestElement = (
 };
 
 /** Pre-shadow behavior: `parentElement` only, stops at the tree boundary. */
-const getClosestElementLight = (element: Element | null, selectors: string[]): Element | null => {
+const getClosestElementLight = (element: Element | null, selectors: readonly string[]): Element | null => {
   if (!element) {
     return null;
   }
@@ -243,7 +261,11 @@ const getClosestElementLight = (element: Element | null, selectors: string[]): E
 };
 
 /** Shadow path: composed ancestor walk with a crossing budget. */
-const getClosestElementInShadow = (element: Element | null, selectors: string[], maxDepth: number): Element | null => {
+const getClosestElementInShadow = (
+  element: Element | null,
+  selectors: readonly string[],
+  maxDepth: number,
+): Element | null => {
   if (!element) {
     return null;
   }

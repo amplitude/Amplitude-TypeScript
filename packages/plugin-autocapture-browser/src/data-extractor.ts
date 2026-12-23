@@ -37,6 +37,7 @@ import {
   type ElementSelectorLogger,
 } from '@amplitude/element-selector';
 import { getSharedShadowGate, shadowModeFromConfig, type ShadowGate, type ShadowMode } from './shadow-mode';
+import { getElementSelectorRemoteConfig } from './element-selector-remote-config';
 
 const hasMaskedAncestorLight = (element: Element): boolean => element.closest(`[${TEXT_MASK_ATTRIBUTE}]`) !== null;
 
@@ -231,25 +232,7 @@ export class DataExtractor {
     if (remoteConfig === null || remoteConfig === undefined) {
       return;
     }
-    let remoteElementSelector = remoteConfig['elementSelector'] as ElementSelectorRemoteConfig | undefined;
-    // Remote payloads are untrusted; narrow via `typeof` below rather than trusting the shape.
-    const remoteElementInteractions = (remoteConfig['elementInteractions'] ?? {}) as {
-      shadowDomEnabled?: unknown;
-      maxShadowDomDepth?: unknown;
-    };
-    if (typeof remoteElementInteractions.shadowDomEnabled === 'boolean') {
-      remoteElementSelector = {
-        ...(remoteElementSelector ?? {}),
-        shadowDomEnabled: remoteElementInteractions.shadowDomEnabled,
-      };
-    }
-    if (typeof remoteElementInteractions.maxShadowDomDepth === 'number') {
-      remoteElementSelector = {
-        ...(remoteElementSelector ?? {}),
-        maxShadowDomDepth: remoteElementInteractions.maxShadowDomDepth,
-      };
-    }
-    return this.updateSelectorConfig(remoteElementSelector, logger);
+    return this.updateSelectorConfig(getElementSelectorRemoteConfig(remoteConfig), logger);
   };
 
   /**
