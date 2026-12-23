@@ -9,6 +9,8 @@ module.exports = {
   testEnvironment: 'jsdom',
   moduleFileExtensions: ['tsx', 'ts', 'js', 'jsx', 'json'],
   moduleNameMapper: {
+    // The experiment client must use the React Native instance initialized by the Jest preset.
+    '^react-native$': require.resolve('react-native'),
     '^@react-native-async-storage/async-storage$': '<rootDir>/test/mock/async-storage.ts',
   },
   transformIgnorePatterns: ['node_modules/(?!(.pnpm|@react-native|react-native|@amplitude)/)'],
