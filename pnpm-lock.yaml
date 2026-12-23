@@ -589,9 +589,6 @@ importers:
       '@babel/core':
         specifier: ^7.29.6
         version: 7.29.7(supports-color@8.1.1)
-      '@babel/parser':
-        specifier: ^7.24.7
-        version: 7.28.5
       '@babel/plugin-syntax-jsx':
         specifier: ^7.24.7
         version: 7.27.1(@babel/core@7.29.7(supports-color@8.1.1))

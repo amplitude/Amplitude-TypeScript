@@ -1,5 +1,4 @@
-import type * as BabelTypes from '@babel/types';
-import type { NodePath, PluginObj, PluginPass } from '@babel/core';
+import type { NodePath, PluginObj, PluginPass, types as BabelTypes } from '@babel/core';
 import path from 'path';
 import type { TransformerOptions } from './types';
 
