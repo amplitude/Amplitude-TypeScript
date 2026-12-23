@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.5](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-url-enrichment-browser@0.8.4...@amplitude/plugin-page-url-enrichment-browser@0.8.5) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/plugin-page-url-enrichment-browser
+
+
+
+
+
 ## [0.8.4](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-page-url-enrichment-browser@0.8.3...@amplitude/plugin-page-url-enrichment-browser@0.8.4) (2026-12-21)
 
 **Note:** Version bump only for package @amplitude/plugin-page-url-enrichment-browser

@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.69.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.68.1...@amplitude/analytics-core@2.69.0) (2026-12-23)
+
+
+### Features
+
+* **analytics-core:** expose status codes when retries run out ([#2289](https://github.com/amplitude/Amplitude-TypeScript/issues/2289)) ([c487e59](https://github.com/amplitude/Amplitude-TypeScript/commit/c487e59df5b00196f5fbb98f5e7a7e8f1956ab73))
+
+
+
+
+
 ## [2.68.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/analytics-core@2.68.0...@amplitude/analytics-core@2.68.1) (2026-12-21)
 
 
