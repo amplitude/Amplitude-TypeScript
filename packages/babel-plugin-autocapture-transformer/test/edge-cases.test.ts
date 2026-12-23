@@ -1,12 +1,22 @@
-import { parse } from '@babel/parser';
-import { transformSync, traverse, types as t, type NodePath, type PluginPass } from '@babel/core';
-import type { JSXAttribute, JSXOpeningElement } from '@babel/types';
+import { parseSync, transformSync, traverse, types as t, type NodePath, type PluginPass } from '@babel/core';
 import autocaptureTransformer from '../src';
+
+function parseJsx(source: string) {
+  const ast = parseSync(source, {
+    babelrc: false,
+    configFile: false,
+    parserOpts: { plugins: ['jsx'], sourceType: 'module' },
+  });
+  if (!ast) {
+    throw new Error('Babel skipped parsing the test fixture');
+  }
+  return ast;
+}
 
 const mutateJsxAttributesPlugin = () => ({
   name: 'test-mutate-jsx-attributes',
   visitor: {
-    JSXOpeningElement(path: NodePath<JSXOpeningElement>) {
+    JSXOpeningElement(path: NodePath<t.JSXOpeningElement>) {
       for (const attr of path.node.attributes) {
         if (!t.isJSXAttribute(attr) || !t.isJSXIdentifier(attr.name)) {
           continue;
@@ -31,13 +41,13 @@ const mutateJsxAttributesPlugin = () => ({
 const corruptTitleAttributeNamePlugin = () => ({
   name: 'test-corrupt-title-attribute-name',
   visitor: {
-    JSXOpeningElement(path: NodePath<JSXOpeningElement>) {
+    JSXOpeningElement(path: NodePath<t.JSXOpeningElement>) {
       const titleAttribute = path.node.attributes.find(
-        (attr): attr is JSXAttribute => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'title' }),
+        (attr): attr is t.JSXAttribute => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'title' }),
       );
 
       if (titleAttribute) {
-        titleAttribute.name = { type: 'UnsupportedAttributeName' } as unknown as JSXAttribute['name'];
+        titleAttribute.name = { type: 'UnsupportedAttributeName' } as unknown as t.JSXAttribute['name'];
       }
     },
   },
@@ -83,14 +93,11 @@ describe('@amplitude/babel-plugin-autocapture-transformer edge cases', () => {
   });
 
   it('ignores attributes with unsupported name nodes', () => {
-    const ast = parse('function Home() { return <Button onPress={fn} title="Go" />; }', {
-      plugins: ['jsx'],
-      sourceType: 'module',
-    });
+    const ast = parseJsx('function Home() { return <Button onPress={fn} title="Go" />; }');
 
     traverse(ast, corruptTitleAttributeNamePlugin().visitor);
 
-    let jsxPath: NodePath<JSXOpeningElement> | undefined;
+    let jsxPath: NodePath<t.JSXOpeningElement> | undefined;
 
     traverse(ast, {
       JSXOpeningElement(path) {
@@ -103,11 +110,11 @@ describe('@amplitude/babel-plugin-autocapture-transformer edge cases', () => {
     const visitor = plugin.visitor.JSXOpeningElement;
 
     if (typeof visitor === 'function') {
-      visitor.call({} as PluginPass, jsxPath as NodePath<JSXOpeningElement>, {} as PluginPass);
+      visitor.call({} as PluginPass, jsxPath as NodePath<t.JSXOpeningElement>, {} as PluginPass);
     }
 
-    const onPressAttribute = (jsxPath as NodePath<JSXOpeningElement>).node.attributes.find(
-      (attr): attr is JSXAttribute => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'onPress' }),
+    const onPressAttribute = (jsxPath as NodePath<t.JSXOpeningElement>).node.attributes.find(
+      (attr): attr is t.JSXAttribute => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'onPress' }),
     );
 
     expect(onPressAttribute).toBeDefined();
@@ -135,12 +142,9 @@ describe('@amplitude/babel-plugin-autocapture-transformer edge cases', () => {
   });
 
   it('omits component when a class method has no enclosing class node', () => {
-    const ast = parse('class HomeScreen { render() { return <Button onPress={fn} title="Go" />; } }', {
-      plugins: ['jsx'],
-      sourceType: 'module',
-    });
+    const ast = parseJsx('class HomeScreen { render() { return <Button onPress={fn} title="Go" />; } }');
 
-    let jsxPath: NodePath<JSXOpeningElement> | undefined;
+    let jsxPath: NodePath<t.JSXOpeningElement> | undefined;
 
     traverse(ast, {
       JSXOpeningElement(path) {
@@ -158,11 +162,11 @@ describe('@amplitude/babel-plugin-autocapture-transformer edge cases', () => {
     const plugin = autocaptureTransformer({ types: t });
     const visitor = plugin.visitor.JSXOpeningElement;
     if (typeof visitor === 'function') {
-      visitor.call({} as PluginPass, jsxPath as NodePath<JSXOpeningElement>, {} as PluginPass);
+      visitor.call({} as PluginPass, jsxPath as NodePath<t.JSXOpeningElement>, {} as PluginPass);
     }
 
-    const onPressAttribute = (jsxPath as NodePath<JSXOpeningElement>).node.attributes.find(
-      (attr): attr is JSXAttribute => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'onPress' }),
+    const onPressAttribute = (jsxPath as NodePath<t.JSXOpeningElement>).node.attributes.find(
+      (attr): attr is t.JSXAttribute => t.isJSXAttribute(attr) && t.isJSXIdentifier(attr.name, { name: 'onPress' }),
     );
 
     expect(
@@ -177,12 +181,9 @@ describe('@amplitude/babel-plugin-autocapture-transformer edge cases', () => {
   });
 
   it('returns early when JSX is not nested under a Program node', () => {
-    const ast = parse('function Home() { return <Button onPress={fn} title="Go" />; }', {
-      plugins: ['jsx'],
-      sourceType: 'module',
-    });
+    const ast = parseJsx('function Home() { return <Button onPress={fn} title="Go" />; }');
 
-    let jsxPath: NodePath<JSXOpeningElement> | undefined;
+    let jsxPath: NodePath<t.JSXOpeningElement> | undefined;
 
     traverse(ast, {
       JSXOpeningElement(path) {
@@ -193,7 +194,7 @@ describe('@amplitude/babel-plugin-autocapture-transformer edge cases', () => {
 
     expect(jsxPath).toBeDefined();
 
-    const openingElementPath = jsxPath as NodePath<JSXOpeningElement>;
+    const openingElementPath = jsxPath as NodePath<t.JSXOpeningElement>;
     const plugin = autocaptureTransformer({ types: t });
     const visitor = plugin.visitor.JSXOpeningElement;
     const originalFindParent = openingElementPath.findParent.bind(openingElementPath);
