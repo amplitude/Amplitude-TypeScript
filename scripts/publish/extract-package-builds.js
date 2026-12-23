@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const { posix: path } = require('node:path');
-const { once } = require('node:events');
+const { Readable } = require('node:stream');
 const { parseArgs } = require('node:util');
 const tar = require('tar');
 const publicPackageBuilds = require('./public-package-builds');
@@ -49,14 +49,20 @@ async function main() {
       // Keep the checkout's manifest, since pnpm rewrites workspace dependencies.
       return !manifest;
     };
-    const listing = tar.list({ strict: true, onReadEntry: (entry) => filter(entry.path, entry) });
-    listing.on('ignoredEntry', (entry) => {
-      throw new Error(`Unsupported archive entry: ${entry.path}`);
-    });
-    const done = once(listing, 'end');
-    for await (const chunk of fs.createReadStream(file)) listing.write(chunk);
-    listing.end();
-    await done;
+    // tar.list skips unsupported entries. Inspect parser events so validation rejects them.
+    const parser = new tar.Parser({ strict: true });
+    function drain() {
+      for (let event; (event = parser.next()); ) {
+        if (event.type === 'entry') filter(event.entry.path, event.entry);
+      }
+    }
+    const chunks = Readable.toWeb(fs.createReadStream(file)).pipeThrough(new DecompressionStream('gzip'));
+    for await (const chunk of chunks) {
+      parser.push(chunk);
+      drain();
+    }
+    parser.end();
+    drain();
     if (!seen.size || (strip && !seen.has('package/package.json'))) throw new Error(`Incomplete archive: ${file}`);
     seen.clear();
     restores.push({ file, cwd: path.join(values.extract || '.', dir), strip, filter, strict: true, keep: true });
