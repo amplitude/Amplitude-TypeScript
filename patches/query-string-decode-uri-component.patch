@@ -8,4 +8,5 @@ diff --git a/index.js b/index.js
 +const decodeComponent = require('decode-uri-component').default;
  const splitOnFirst = require('split-on-first');
  const filterObject = require('filter-obj');
- 
+-
++

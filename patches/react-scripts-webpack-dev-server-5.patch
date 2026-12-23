@@ -13,7 +13,8 @@ diff --git a/config/webpackDevServer.config.js b/config/webpackDevServer.config.
 @@ -99,7 +101,8 @@
        publicPath: paths.publicUrlOrPath.slice(0, -1),
      },
- 
+-
++
 -    https: getHttpsConfig(),
 +    server: https ? { type: 'https', options: https === true ? {} : https } : 'http',
 +    setupExitSignals: false,
@@ -39,7 +40,8 @@ diff --git a/config/webpackDevServer.config.js b/config/webpackDevServer.config.
        // Redirect to `PUBLIC_URL` or `homepage` from `package.json` if url not match
 -      devServer.app.use(redirectServedPath(paths.publicUrlOrPath));
 +      middlewares.push(redirectServedPath(paths.publicUrlOrPath));
- 
+-
++
        // This service worker file is effectively a 'no-op' that will reset any
        // previous service worker registered for the same host:port combination.
        // We do this in development to avoid hitting the production cache if
@@ -56,7 +58,8 @@ diff --git a/scripts/start.js b/scripts/start.js
 --- a/scripts/start.js
 +++ b/scripts/start.js
 @@ -141,16 +141,14 @@
- 
+-
++
      ['SIGINT', 'SIGTERM'].forEach(function (sig) {
        process.on(sig, function () {
 -        devServer.close();
@@ -64,7 +67,8 @@ diff --git a/scripts/start.js b/scripts/start.js
 +        devServer.stopCallback(() => process.exit());
        });
      });
- 
+-
++
      if (process.env.CI !== 'true') {
        // Gracefully exit when stdin ends
        process.stdin.on('end', function () {
