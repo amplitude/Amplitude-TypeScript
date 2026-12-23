@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.40.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-browser@1.40.0...@amplitude/plugin-session-replay-browser@1.40.1) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/plugin-session-replay-browser
+
+
+
+
+
+# [1.40.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-browser@1.39.6...@amplitude/plugin-session-replay-browser@1.40.0) (2026-12-21)
+
+
+### Features
+
+* **session-replay-browser:** add origin options for cross-origin iframe recording ([#2271](https://github.com/amplitude/Amplitude-TypeScript/issues/2271)) ([7aa1a20](https://github.com/amplitude/Amplitude-TypeScript/commit/7aa1a207b4b0a059408e32443511419af944c452))
+
+
+
+
+
 ## [1.39.6](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-browser@1.39.5...@amplitude/plugin-session-replay-browser@1.39.6) (2026-12-14)
 
 **Note:** Version bump only for package @amplitude/plugin-session-replay-browser

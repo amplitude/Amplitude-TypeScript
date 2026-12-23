@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ad blocker check · Amplitude Browser SDK</title>
+    <style>
+      body { max-width: 740px; margin: 2rem auto; padding: 0 1rem; font: 16px/1.5 system-ui, sans-serif; }
+      h2 { font-size: 1.1rem; }
+      button { font: inherit; padding: 0.4rem 1rem; }
+      pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: #f6f8fc; }
+    </style>
+  </head>
+  <body>
+    <h1>Ad blocker check</h1>
+    <p>
+      Send an <code>Ad Blocker Test</code> event to the Amplitude project configured in
+      <code>.env</code>. The Browser SDK uses its default retry settings.
+    </p>
+    <button id="send" disabled>Send event</button>
+    <section aria-live="polite">
+      <h2 id="verdict">Ready to test</h2>
+      <pre id="result">Click Send event to see the result from track().promise.</pre>
+    </section>
+    <h2>Block the request in your browser</h2>
+    <p>
+      Click <strong>Send event</strong> to verify HTTP 200. In Chrome DevTools, open Network,
+      right-click the <code>httpapi</code> request and select <strong>Block request URL</strong>.
+      Keep DevTools open and send again. Remove the rule when done.
+    </p>
+    <p>
+      A zero on every attempt can also mean a network failure. Check the Network panel to confirm
+      whether the browser blocked the request.
+    </p>
+    <p>
+      When retries run out, <code>code</code> is 500 and <code>statusCodesFromAttempts</code>
+      lists every attempt, including the last. Successful uploads omit this field.
+    </p>
+    <script type="module">
+      import * as amplitude from '@amplitude/analytics-browser';
+
+      const apiKey = import.meta.env.VITE_AMPLITUDE_API_KEY;
+      const button = document.querySelector('#send');
+      const verdict = document.querySelector('#verdict');
+      const result = document.querySelector('#result');
+
+      if (!apiKey) {
+        verdict.textContent = 'Missing API key';
+        result.textContent = 'Set VITE_AMPLITUDE_API_KEY in .env and restart Vite.';
+      } else {
+        button.disabled = false;
+      }
+
+      let ready;
+      button.onclick = async () => {
+        button.disabled = true;
+        verdict.textContent = 'Sending event…';
+        result.textContent = 'Waiting for the SDK to finish any retries.';
+        try {
+          // Keep other SDK requests out of the Network panel during the test.
+          ready ??= amplitude.init(apiKey, {
+            autocapture: false,
+            remoteConfig: { fetchRemoteConfig: false },
+            enableDiagnostics: false,
+          }).promise;
+          await ready;
+          const { code, message, statusCodesFromAttempts } = await amplitude.track('Ad Blocker Test').promise;
+          result.textContent = JSON.stringify({ code, message, statusCodesFromAttempts }, null, 2);
+          if (statusCodesFromAttempts?.length && statusCodesFromAttempts.every(status => status === 0)) {
+            verdict.textContent = 'Possible ad blocker or network failure';
+          } else if (statusCodesFromAttempts?.some(status => status >= 500 && status < 600)) {
+            verdict.textContent = 'Server error during upload';
+          } else {
+            verdict.textContent = code === 200 ? 'Upload succeeded' : 'Upload failed';
+          }
+        } catch (error) {
+          verdict.textContent = 'Could not run the test';
+          result.textContent = String(error);
+        } finally {
+          button.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>

@@ -16,6 +16,14 @@ overrides:
   js-yaml@4: ^4.3.2
   '@babel/plugin-transform-modules-systemjs@7': ^7.29.8
   node-forge@1: ^1.4.2
+  ws@6: ^6.2.7
+  ws@7: ^7.5.14
+  ws@8: ^8.23.0
+  # tar 8 uses web streams. Keep overrides scoped to the patched consumers below.
+  'lerna@9.0.7>tar': 8.0.4
+  'node-gyp@12.4.0>tar': 8.0.4
+  'pacote@21.0.1>tar': 8.0.4
+  'pacote@21.5.2>tar': 8.0.4
   follow-redirects@1: ^1.16.2
   'lerna>nx': ^22.7.10
   'lerna>@nx/devkit': ^22.7.10
@@ -27,6 +35,12 @@ overrides:
   'nx>smol-toml@1.6.1': ^1.9.0
   'lerna>tar@7.5.11': ^7.5.24
   '@typescript-eslint/typescript-estree>minimatch@9.0.3': ^9.0.7
+
+patchedDependencies:
+  lerna@9.0.7: patches/lerna-tar-8.patch
+  node-gyp@12.4.0: patches/node-gyp-tar-8.patch
+  pacote@21.0.1: patches/pacote-tar-8.patch
+  pacote@21.5.2: patches/pacote-tar-8.patch
 
 blockExoticSubdeps: true
 

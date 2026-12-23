@@ -1,3 +1,4 @@
+import * as AnalyticsCore from '@amplitude/analytics-core';
 import {
   applyBodyMasking,
   captureSerializedBody,
@@ -31,22 +32,54 @@ describe('network-body-capture', () => {
     it('excludes nested fields when only excludelist is set', () => {
       const body = '{"variables":{"input":{"customer":{"email":"secret@example.com"}}},"id":1}';
       const result = applyBodyMasking(body, [], ['/variables/input/customer/email']);
-      expect(JSON.parse(result)).toEqual({ id: 1 });
+      expect(result).toBe('{"id":1}');
     });
 
     it('keeps only allowlisted fields', () => {
       const body = '{"email":"secret@example.com","id":1}';
       const result = applyBodyMasking(body, ['/id'], []);
-      expect(JSON.parse(result)).toEqual({ id: 1 });
+      expect(result).toBe('{"id":1}');
     });
 
-    it('returns non-JSON bodies unchanged when masking is configured', () => {
-      const body = 'not-json';
-      expect(applyBodyMasking(body, [], ['/password'])).toBe(body);
+    it.each(['text', '<html></html>', 'name=value', '{', '"string"', '1', 'true', 'false', 'null', ''])(
+      'omits %j only when a list is configured',
+      (body) => {
+        expect(applyBodyMasking(body, [], [])).toBe(body);
+        expect(applyBodyMasking(body, ['/id'], [])).toBeUndefined();
+        expect(applyBodyMasking(body, [], ['/id'])).toBeUndefined();
+      },
+    );
+
+    it('preserves pruned objects and arrays, including empty results', () => {
+      const body = '[{"nested":{"id":1,"other":2}},{"nested":{"id":3}}]';
+      expect(applyBodyMasking(body, ['/*/nested/**'], ['/*/nested/other'])).toBe(
+        '[{"nested":{"id":1}},{"nested":{"id":3}}]',
+      );
+      expect(applyBodyMasking('{"id":1}', [], ['/id'])).toBe('{}');
+      expect(applyBodyMasking('[]', ['/id'], [])).toBe('[]');
+    });
+
+    it('omits the body when pruning throws', () => {
+      jest.spyOn(AnalyticsCore, 'pruneJson').mockImplementationOnce(() => {
+        throw new Error('pruning failed');
+      });
+      expect(applyBodyMasking('{"id":1}', ['/id'], [])).toBeUndefined();
     });
   });
 
   describe('captureSerializedBody', () => {
+    it.each([
+      { excludelist: ['/current'], expected: '{"legacy":1}' },
+      { excludelist: [], expected: '{"current":2}' },
+      { excludelist: undefined, expected: '{"current":2}' },
+    ])('uses the first nonempty exclusion list for $excludelist', ({ excludelist, expected }) => {
+      const config = { excludelist, blocklist: ['/legacy'] };
+      const truncate = jest.fn((value: string) => ({ value, truncated: false }));
+      expect(captureSerializedBody('text', config, 100, truncate)).toBeUndefined();
+      expect(truncate).not.toHaveBeenCalled();
+      expect(captureSerializedBody('{"legacy":1,"current":2}', config, 100, truncate)?.value).toBe(expected);
+    });
+
     it('masks then truncates serialized bodies', () => {
       const truncate = jest.fn((value: string) => ({ value: value.slice(0, 5), truncated: true }));
       const result = captureSerializedBody(

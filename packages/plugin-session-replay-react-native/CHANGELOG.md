@@ -3,6 +3,34 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.6.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-react-native@0.6.0...@amplitude/plugin-session-replay-react-native@0.6.1) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/plugin-session-replay-react-native
+
+
+
+
+
+# [0.6.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-react-native@0.5.24...@amplitude/plugin-session-replay-react-native@0.6.0) (2026-12-22)
+
+
+### Features
+
+* **session-replay-react-native:** add recordLog API ([#2279](https://github.com/amplitude/Amplitude-TypeScript/issues/2279)) ([e413cfc](https://github.com/amplitude/Amplitude-TypeScript/commit/e413cfcf36d921625e780c7ed9774333f41c13e6))
+* **session-replay-react-native:** expose iOS quality option ([#2288](https://github.com/amplitude/Amplitude-TypeScript/issues/2288)) ([82e3181](https://github.com/amplitude/Amplitude-TypeScript/commit/82e31817bbde41713bc304101bf973c58f20dc75))
+
+
+
+
+
+## [0.5.24](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-react-native@0.5.23...@amplitude/plugin-session-replay-react-native@0.5.24) (2026-12-21)
+
+**Note:** Version bump only for package @amplitude/plugin-session-replay-react-native
+
+
+
+
+
 ## [0.5.23](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-session-replay-react-native@0.5.20...@amplitude/plugin-session-replay-react-native@0.5.23) (2026-12-12)
 
 **Note:** Version bump only for package @amplitude/plugin-session-replay-react-native

@@ -3,6 +3,30 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.56.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.56.0...@amplitude/session-replay-browser@1.56.1) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/session-replay-browser
+
+
+
+
+
+# [1.56.0](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.6...@amplitude/session-replay-browser@1.56.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **session-replay:** apply privacy settings consistently during capture and recovery ([#2270](https://github.com/amplitude/Amplitude-TypeScript/issues/2270)) ([2940540](https://github.com/amplitude/Amplitude-TypeScript/commit/2940540981a0c1b97a5d636f3f9d0777b987b02b))
+
+
+### Features
+
+* **session-replay-browser:** add origin options for cross-origin iframe recording ([#2271](https://github.com/amplitude/Amplitude-TypeScript/issues/2271)) ([7aa1a20](https://github.com/amplitude/Amplitude-TypeScript/commit/7aa1a207b4b0a059408e32443511419af944c452))
+
+
+
+
+
 ## [1.55.6](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/session-replay-browser@1.55.5...@amplitude/session-replay-browser@1.55.6) (2026-12-14)
 
 **Note:** Version bump only for package @amplitude/session-replay-browser

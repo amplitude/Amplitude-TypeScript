@@ -326,6 +326,20 @@ export const SESSION_REPLAY_SECTIONS = [
             description:
               'When true (default), the parent SDK sends start/stop signals to child iframes via postMessage, keeping their recording lifecycle in sync with the parent. Privacy note: the child page’s rrweb instance performs its own DOM serialization, so the parent’s privacy config does NOT automatically apply inside the iframe. Set to false to skip coordination and manage the child recording lifecycle yourself.',
           },
+          {
+            key: 'allowedParentOrigins',
+            label: 'Allowed parent origins',
+            type: 'stringList',
+            hint: 'https://parent.example',
+            description: 'Exact HTTP(S) origins this frame can send recordings to. No paths or trailing slashes. Omit to allow any parent.',
+          },
+          {
+            key: 'allowedChildOrigins',
+            label: 'Allowed child origins',
+            type: 'stringList',
+            hint: 'https://child.example',
+            description: 'Exact HTTP(S) origins this page accepts relayed events from. No paths or trailing slashes. Omit to allow any embedded frame.',
+          },
         ],
       },
       {

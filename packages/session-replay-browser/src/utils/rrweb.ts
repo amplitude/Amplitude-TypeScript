@@ -58,7 +58,10 @@ export type RecordFunction = {
      */
     captureAdoptedStyleSheets?: boolean;
     recordCrossOriginIframes?: boolean;
+    parentTargetOrigin?: string;
+    allowedChildOrigins?: readonly string[];
   }): (() => void) | undefined;
+  supportsIframeOrigins?: boolean;
   addCustomEvent: (eventName: string, eventData: any) => void;
   takeFullSnapshot: (isCheckout?: boolean) => void;
   mirror: Mirror;

@@ -21,4 +21,5 @@ abstract class SessionReplayReactNativeSpec(reactContext: ReactApplicationContex
   abstract fun stop(promise: Promise)
   abstract fun flush(promise: Promise)
   abstract fun teardown(promise: Promise)
+  abstract fun recordLog(level: String, message: String, timestamp: Double)
 }

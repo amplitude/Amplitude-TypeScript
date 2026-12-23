@@ -1,5 +1,7 @@
 import { LogLevel } from '@amplitude/analytics-types';
 
+import { type RecordLogOptions } from './session-replay-config';
+
 /**
  * Configuration for Session Replay React Native Plugin
  */
@@ -28,6 +30,12 @@ export interface SessionReplayPluginConfig {
    * @default true
    */
   autoStart?: boolean;
+
+  /**
+   * Limits for logs recorded with `recordLog`. Omitted fields use the native SDK defaults.
+   * @default {}
+   */
+  recordLogOptions?: RecordLogOptions;
 }
 
 export const getDefaultSessionReplayPluginConfig: () => Required<SessionReplayPluginConfig> = () => {
@@ -36,5 +44,6 @@ export const getDefaultSessionReplayPluginConfig: () => Required<SessionReplayPl
     enableRemoteConfig: true,
     logLevel: LogLevel.Warn,
     autoStart: true,
+    recordLogOptions: {},
   };
 };

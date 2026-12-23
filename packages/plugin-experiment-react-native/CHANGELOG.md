@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.0.0-beta.23](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-experiment-react-native@1.0.0-beta.22...@amplitude/plugin-experiment-react-native@1.0.0-beta.23) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/plugin-experiment-react-native
+
+
+
+
+
+# [1.0.0-beta.22](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-experiment-react-native@1.0.0-beta.21...@amplitude/plugin-experiment-react-native@1.0.0-beta.22) (2026-12-21)
+
+**Note:** Version bump only for package @amplitude/plugin-experiment-react-native
+
+
+
+
+
 # [1.0.0-beta.21](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-experiment-react-native@1.0.0-beta.18...@amplitude/plugin-experiment-react-native@1.0.0-beta.21) (2026-12-12)
 
 **Note:** Version bump only for package @amplitude/plugin-experiment-react-native

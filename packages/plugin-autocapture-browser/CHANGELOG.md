@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.34.3](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-autocapture-browser@1.34.2...@amplitude/plugin-autocapture-browser@1.34.3) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/plugin-autocapture-browser
+
+
+
+
+
+## [1.34.2](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-autocapture-browser@1.34.1...@amplitude/plugin-autocapture-browser@1.34.2) (2026-12-21)
+
+**Note:** Version bump only for package @amplitude/plugin-autocapture-browser
+
+
+
+
+
 ## [1.34.1](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-autocapture-browser@1.34.0...@amplitude/plugin-autocapture-browser@1.34.1) (2026-12-14)
 
 **Note:** Version bump only for package @amplitude/plugin-autocapture-browser

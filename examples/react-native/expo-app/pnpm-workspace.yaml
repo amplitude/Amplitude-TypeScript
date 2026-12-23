@@ -20,10 +20,19 @@ overrides:
   js-yaml@4: ^4.3.2
   '@babel/plugin-transform-modules-systemjs@7': ^7.29.8
   node-forge@1: ^1.4.2
+  ws@6: ^6.2.7
+  ws@7: ^7.5.14
+  ws@8: ^8.23.0
+  '@expo/cli@0.22.28>tar': 8.0.4
+  'cacache@18.0.4>tar': 8.0.4
   follow-redirects@1: ^1.16.2
   fast-xml-parser@4: ^4.5.7
   metro-babel-transformer: 0.81.5
   metro-source-map: 0.81.5
+
+# Use tar 8's input option when extracting streamed npm archives.
+patchedDependencies:
+  '@expo/cli@0.22.28': patches/expo-cli-tar-8.patch
 
 allowBuilds:
   esbuild: true

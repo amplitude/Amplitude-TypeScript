@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { record } from '@amplitude/rrweb-record';
 import {
   TEST_SESSION_ID,
   SNAPSHOT_SETTLE_MS,
@@ -16,6 +17,17 @@ const PARENT_PAGE = '/session-replay-browser/sr-cross-origin-iframe-parent.html'
 const CHILD_PAGE = '/session-replay-browser/sr-cross-origin-iframe-child.html';
 // Fake origin used for fetch calls made from the child iframe.
 const TEST_FETCH_ORIGIN = 'https://test-fetch.amplitude.test';
+const supportsIframeOrigins = (record as { supportsIframeOrigins?: boolean }).supportsIframeOrigins === true;
+
+// Exercise legacy coordination and network capture until both SDK packages
+// pin a recorder with origin support. The configured cases below never opt out.
+async function useCompatibleFixture(page: import('@playwright/test').Page) {
+  if (!supportsIframeOrigins) {
+    await page.addInitScript(() => {
+      (window as any).testLegacyIframeOptions = true;
+    });
+  }
+}
 
 /** Wait for the child iframe to appear and return the matching Playwright Frame. */
 async function getChildFrame(page: import('@playwright/test').Page) {
@@ -50,6 +62,7 @@ test.describe('cross-origin iframe recording', () => {
   });
 
   test('coordinator sends start signal to dynamically-added child iframe', async ({ page }) => {
+    await useCompatibleFixture(page);
     await captureTrackRequests(page);
 
     await page.goto(buildUrl(PARENT_PAGE, { sessionId: TEST_SESSION_ID }));
@@ -58,7 +71,7 @@ test.describe('cross-origin iframe recording', () => {
     const childFrame = await getChildFrame(page);
 
     // The child's raw onmessage listener (set before the SDK loads) must have
-    // received the start postMessage from the parent's CrossOriginIframeCoordinator.
+    // received the start postMessage from the parent SDK.
     const receivedStart = await childFrame.evaluate(() => (window as any).receivedStartSignal as boolean);
     expect(receivedStart).toBe(true);
   });
@@ -76,6 +89,7 @@ test.describe('cross-origin iframe recording', () => {
   });
 
   test('coordinateChildren: false — child iframe does not receive start signal', async ({ page }) => {
+    await useCompatibleFixture(page);
     await captureTrackRequests(page);
 
     await page.goto(buildUrl(PARENT_PAGE, { sessionId: TEST_SESSION_ID, coordinateChildren: 'false' }));
@@ -83,10 +97,41 @@ test.describe('cross-origin iframe recording', () => {
 
     const childFrame = await getChildFrame(page);
 
-    // No start signal expected: coordinator is not started when coordinateChildren=false.
+    // The origin responder does not send start signals with coordination disabled.
     const receivedStart = await childFrame.evaluate(() => (window as any).receivedStartSignal as boolean);
     expect(receivedStart).toBe(false);
   });
+
+  for (const coordinateChildren of [true, false]) {
+    test(`configured relay requires recorder support (coordinateChildren: ${String(coordinateChildren)})`, async ({
+      page,
+      baseURL,
+    }) => {
+      await captureTrackRequests(page);
+      await page.addInitScript((coordinate) => {
+        (window as any).testCoordinateChildren = coordinate;
+        (window as any).receivedChildSnapshot = false;
+        window.addEventListener('message', (event) => {
+          if (event.data?.type === 'rrweb' && event.data.event?.type === 2) {
+            (window as any).receivedChildSnapshot = true;
+          }
+        });
+      }, coordinateChildren);
+      const child = new URL(CHILD_PAGE, baseURL);
+      child.hostname = child.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      await page.goto(buildUrl(PARENT_PAGE, { sessionId: TEST_SESSION_ID, childSrc: child.href, coordinateChildren }));
+      await waitForReady(page);
+      await expect.poll(() => page.frames().some((f) => f.url().startsWith(child.origin))).toBe(true);
+      const frame = page.frames().find((f) => f.url().startsWith(child.origin));
+      if (!frame) throw new Error('Child frame not found');
+      await frame.waitForFunction(() => (window as any).srReady === true);
+      expect(await frame.evaluate(() => (window as any).srError as string | undefined)).toBeUndefined();
+      if (!supportsIframeOrigins) await page.waitForTimeout(SNAPSHOT_SETTLE_MS);
+      await expect
+        .poll(() => page.evaluate(() => (window as any).receivedChildSnapshot as boolean))
+        .toBe(supportsIframeOrigins);
+    });
+  }
 
   test('child page initializes without error when loaded directly (not in an iframe)', async ({ page }) => {
     await captureTrackRequests(page);
@@ -105,6 +150,7 @@ test.describe('cross-origin iframe recording', () => {
   // SR-5883: custom events (e.g. network) carried debug config containing functions
   // (loggerProvider), so the child's rrweb postMessage to the parent threw DataCloneError.
   test('network event from a real cross-origin child reaches the parent', async ({ page, baseURL }) => {
+    await useCompatibleFixture(page);
     await page.unrouteAll();
     await mockRemoteConfig(page, {
       configs: {
@@ -144,22 +190,16 @@ test.describe('cross-origin iframe recording', () => {
     await expect.poll(() => page.frames().some((f) => f.url().startsWith(crossOrigin.origin))).toBe(true);
     const childFrame = page.frames().find((f) => f.url().startsWith(crossOrigin.origin))!;
     await childFrame.waitForFunction(() => (window as any).srReady === true, undefined, { timeout: 10_000 });
+    // The load signal can precede SDK setup. Exercise manual start, which must
+    // complete any configured parent check before enabling network observation.
+    await childFrame.evaluate(() => (window as any).sessionReplay.start().promise as Promise<void>);
     await childFrame.waitForFunction(() => !window.fetch.toString().includes('[native code]'), undefined, {
       timeout: 10_000,
     });
 
-    // The coordinator sends a single start signal on iframe load, which can beat the child
-    // SDK's async listener registration. Re-send it until the child's full snapshot (DOM
-    // recording) reaches the parent; a duplicate start just restarts child recording.
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          (document.getElementById('child-frame') as HTMLIFrameElement).contentWindow!.postMessage(
-            { type: 'amplitude-sr-iframe', action: 'start' },
-            '*',
-          );
-          return ((window as any).childRrwebEvents as Array<{ type: number }>).some((e) => e.type === 2);
-        }),
+        page.evaluate(() => ((window as any).childRrwebEvents as Array<{ type: number }>).some((e) => e.type === 2)),
       )
       .toBe(true);
 

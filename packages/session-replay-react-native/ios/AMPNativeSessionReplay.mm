@@ -23,6 +23,8 @@ RCT_EXTERN_METHOD(stop:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectB
 
 RCT_EXTERN_METHOD(teardown:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(recordLog:(nonnull NSString *)level message:(nonnull NSString *)message timestamp:(double)timestamp)
+
 @end
 
 #ifdef RCT_NEW_ARCH_ENABLED

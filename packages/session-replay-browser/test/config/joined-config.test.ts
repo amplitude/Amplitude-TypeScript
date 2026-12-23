@@ -509,6 +509,27 @@ describe('SessionReplayJoinedConfigGenerator', () => {
         expect(config.privacyConfig?.unmaskSelector).toEqual(['.amp-unmask', '.localClassName', '.remoteClassName']);
       });
 
+      test('resolves identical selectors in config order, then gives remote rules precedence', async () => {
+        const config = await privacySelectorTest(
+          {
+            blockSelector: '.remote-block',
+            maskSelector: ['.remote-mask', '.remote-unmask'],
+            unmaskSelector: ['.remote-unmask'],
+          },
+          await createSessionReplayJoinedConfigGenerator('static_key', {
+            ...mockOptions,
+            privacyConfig: {
+              blockSelector: ['.local-block', '.local-mask'],
+              maskSelector: ['.local-mask', '.local-unmask'],
+              unmaskSelector: ['.local-unmask', '.remote-block', '.remote-mask'],
+            },
+          }),
+        );
+        expect(config.privacyConfig?.blockSelector).toEqual(['.local-block', '.remote-block']);
+        expect(config.privacyConfig?.maskSelector).toEqual(['.local-mask', '.remote-mask']);
+        expect(config.privacyConfig?.unmaskSelector).toEqual(['.local-unmask', '.amp-unmask', '.remote-unmask']);
+      });
+
       test('should use default mask level from API', async () => {
         const config = await privacySelectorTest({
           ...privacyConfig,

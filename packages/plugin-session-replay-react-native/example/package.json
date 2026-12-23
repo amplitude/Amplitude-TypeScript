@@ -44,6 +44,9 @@
     "react-test-renderer": "18.3.1",
     "typescript": "5.0.4"
   },
+  "resolutions": {
+    "@amplitude/plugin-session-replay-react-native/@amplitude/analytics-core": "file:../../analytics-core"
+  },
   "engines": {
     "node": ">=18"
   }

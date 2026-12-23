@@ -3,6 +3,11 @@ package com.amplitude.pluginsessionreplayreactnative
 import com.amplitude.android.sessionreplay.SessionReplay
 import com.amplitude.android.sessionreplay.config.MaskLevel
 import com.amplitude.android.sessionreplay.config.PrivacyConfig
+import com.amplitude.android.sessionreplay.config.RecordLogLevel
+import com.amplitude.android.sessionreplay.config.RecordLogOptions
+import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
+import java.util.concurrent.atomic.AtomicBoolean
 import com.amplitude.common.Logger
 import com.amplitude.common.android.LogcatLogger
 import com.amplitude.core.ServerZone
@@ -19,6 +24,7 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
   ReactContextBaseJavaModule(reactContext) {
   // SDK calls can synchronously emit UI changes, so use a separate lifecycle lock.
   private val lifecycleLock = Any()
+  private val hasReportedRecordLogFailure = AtomicBoolean(false)
   private lateinit var sessionReplay: SessionReplay
   @Volatile private var recordingRequested = false
   @Volatile private var invalidated = false
@@ -45,7 +51,10 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
   }
 
   @ReactMethod
-  fun setup(apiKey: String, deviceId: String?, sessionId: Double, serverZone: String?, sampleRate: Double, enableRemoteConfig: Boolean, logLevel: Int, autoStart: Boolean, maskLevel: String) = synchronized(lifecycleLock) {
+  fun setup(apiKey: String, deviceId: String?, sessionId: Double, serverZone: String?, sampleRate: Double, enableRemoteConfig: Boolean, logLevel: Int, autoStart: Boolean, maskLevel: String, recordLogOptions: ReadableMap?, @Suppress("UNUSED_PARAMETER") quality: String) = synchronized(lifecycleLock) {
+    // `quality` is iOS only; Android ignores it. The parameter still has to exist
+    // because JS passes the same positional arguments on both platforms, and the
+    // bridge rejects a call whose argument count doesn't match.
     LogcatLogger.logger.logMode = when (logLevel) {
         0 -> Logger.LogMode.OFF
         1 -> Logger.LogMode.ERROR
@@ -93,7 +102,8 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
       },
       autoStart = false,
       privacyConfig = PrivacyConfig(maskLevel = mappedMaskLevel),
-      uiChangeCallback = { emitUiChange(receiver) }
+      uiChangeCallback = { emitUiChange(receiver) },
+      recordLogOptions = recordLogOptions(recordLogOptions),
     )
     val previousSessionReplay = if (::sessionReplay.isInitialized) sessionReplay else null
     synchronized(this) {
@@ -101,6 +111,7 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
       recordingRequested = false
     }
     sessionReplay = nextSessionReplay
+    hasReportedRecordLogFailure.set(false)
     previousSessionReplay?.shutdown()
     if (autoStart) start()
   }
@@ -190,6 +201,19 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
     sessionReplay.shutdown()
   }
 
+  @ReactMethod
+  fun recordLog(level: String, message: String, timestamp: Double) {
+    if (!::sessionReplay.isInitialized) return
+    try {
+      sessionReplay.recordLog(recordLogLevel(level), message, timestamp.toLong())
+    } catch (e: Exception) {
+      // A void method has no promise to reject; an escaping exception would crash the app.
+      if (hasReportedRecordLogFailure.compareAndSet(false, true)) {
+        LogcatLogger.logger.error("recordLog failed; further failures are not reported: ${e.message}")
+      }
+    }
+  }
+
   override fun invalidate() = synchronized(lifecycleLock) {
     synchronized(this) {
       invalidated = true
@@ -199,6 +223,24 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
     recordingRequested = false
     if (::sessionReplay.isInitialized) {
       sessionReplay.shutdown()
+    }
+  }
+
+  private companion object {
+    fun recordLogLevel(level: String): RecordLogLevel = when (level) {
+      "error" -> RecordLogLevel.Error
+      "warn" -> RecordLogLevel.Warn
+      "log" -> RecordLogLevel.Log
+      else -> RecordLogLevel(level)
+    }
+
+    // Only user-supplied limits override the SDK defaults.
+    fun recordLogOptions(options: ReadableMap?): RecordLogOptions {
+      fun intOrNull(key: String) = if (options?.hasKey(key) == true && options.getType(key) == ReadableType.Number) options.getDouble(key).toInt() else null
+      return RecordLogOptions {
+        intOrNull("logCountThreshold")?.let { logCountThreshold = it }
+        intOrNull("maxMessageLength")?.let { maxMessageLength = it }
+      }
     }
   }
 }

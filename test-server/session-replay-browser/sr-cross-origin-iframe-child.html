@@ -36,7 +36,17 @@
             deviceId,
             sessionId,
             sampleRate: 1,
-            crossOriginIframes: { enabled: true },
+            crossOriginIframes: {
+              enabled: true,
+              coordinateChildren: window.testCoordinateChildren !== false,
+              ...(window.testLegacyIframeOptions ? {} : {
+                allowedParentOrigins: [
+                  `http://localhost:${location.port}`,
+                  `http://127.0.0.1:${location.port}`,
+                ],
+                allowedChildOrigins: [],
+              }),
+            },
           }).promise;
         } catch (err) {
           document.getElementById('status').textContent = 'error: ' + err.message;

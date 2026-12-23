@@ -1,6 +1,6 @@
 # nuqs SPA page-view example
 
-A React Router v6 SPA using nuqs 2 and the local workspace Browser SDK, including the SDK-413 replaceState fix. Visitors initialize a real SDK instance with their test project's API key and choose `trackHistoryChanges: 'all'` (the default) or `'pathOnly'`.
+A React Router v7 SPA using nuqs 2 and the local workspace Browser SDK, including the SDK-413 replaceState fix. Visitors initialize a real SDK instance with their test project's API key and choose `trackHistoryChanges: 'all'` (the default) or `'pathOnly'`.
 
 ## Run
 
@@ -41,4 +41,4 @@ nuqs defaults to `history: 'replace'`. Switch its history mode to `push`, change
 
 nuqs may batch rapid query updates into one URL write.
 
-References: [nuqs React Router adapter](https://nuqs.dev/docs/adapters#react-router-v6), [history options](https://nuqs.dev/docs/options#history), [batching](https://nuqs.dev/docs/batching).
+References: [nuqs React Router adapter](https://nuqs.dev/docs/adapters#react-router-v7), [history options](https://nuqs.dev/docs/options#history), [batching](https://nuqs.dev/docs/batching).

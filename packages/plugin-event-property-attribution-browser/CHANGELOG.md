@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.2.36](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-event-property-attribution-browser@0.2.35...@amplitude/plugin-event-property-attribution-browser@0.2.36) (2026-12-23)
+
+**Note:** Version bump only for package @amplitude/plugin-event-property-attribution-browser
+
+
+
+
+
+## [0.2.35](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-event-property-attribution-browser@0.2.34...@amplitude/plugin-event-property-attribution-browser@0.2.35) (2026-12-21)
+
+**Note:** Version bump only for package @amplitude/plugin-event-property-attribution-browser
+
+
+
+
+
 ## [0.2.34](https://github.com/amplitude/Amplitude-TypeScript/compare/@amplitude/plugin-event-property-attribution-browser@0.2.31...@amplitude/plugin-event-property-attribution-browser@0.2.34) (2026-12-12)
 
 **Note:** Version bump only for package @amplitude/plugin-event-property-attribution-browser
