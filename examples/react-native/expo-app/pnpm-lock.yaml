@@ -679,11 +679,11 @@ importers:
         specifier: workspace:*
         version: link:../analytics-types
       '@amplitude/rrweb-plugin-console-record':
-        specifier: 2.1.9
-        version: 2.1.9(@amplitude/rrweb@2.1.9)
+        specifier: 2.1.8
+        version: 2.1.8(@amplitude/rrweb@2.1.8)
       '@amplitude/rrweb-record':
-        specifier: 2.1.9
-        version: 2.1.9
+        specifier: 2.1.8
+        version: 2.1.8
       '@amplitude/session-replay-browser':
         specifier: workspace:*
         version: link:../session-replay-browser
@@ -904,11 +904,11 @@ importers:
         specifier: workspace:*
         version: link:../analytics-types
       '@amplitude/rrweb-plugin-console-record':
-        specifier: 2.1.9
-        version: 2.1.9(@amplitude/rrweb@2.1.9)
+        specifier: 2.1.8
+        version: 2.1.8(@amplitude/rrweb@2.1.8)
       '@amplitude/rrweb-record':
-        specifier: 2.1.9
-        version: 2.1.9
+        specifier: 2.1.8
+        version: 2.1.8
       '@amplitude/rrweb-types':
         specifier: 2.1.5
         version: 2.1.5
@@ -1148,19 +1148,19 @@ packages:
       react: '*'
       react-native: '*'
 
-  '@amplitude/rrdom@2.1.9':
-    resolution: {integrity: sha512-fxJ7+RzJZF07Hdis7Qir9tyGUcfT428dUYggbcT8MkcU4A7SABE85eO0D1ovgcnNg2/ttv3soRJPHWz31vqH8Q==}
+  '@amplitude/rrdom@2.1.7':
+    resolution: {integrity: sha512-+YqO/cCb6coB1oVn9bVn6mioOm/ghrhkL0D+zRWCoYEVbIL0P2ga03fgoTBIxiN0MKJbQ7FSmN/hgAS9g7qycw==}
 
-  '@amplitude/rrweb-plugin-console-record@2.1.9':
-    resolution: {integrity: sha512-AkHM5/BZi8gj5haZUOLsZPPet1+BsE7z6d2zhENa0Vx3Gz35hyuM/33N6MrroDxMc1R+djrOz/tnItwXCdcUXw==}
+  '@amplitude/rrweb-plugin-console-record@2.1.8':
+    resolution: {integrity: sha512-Gbt7Gtm478hpcnw8n5f2d9Cbyop4cFWA01oM0QOCLgCqR5xY5Ne0ctNuv5hKo49UOlR5NNUweRNDe91zFYdR0Q==}
     peerDependencies:
       '@amplitude/rrweb': ^2.1.0
 
-  '@amplitude/rrweb-record@2.1.9':
-    resolution: {integrity: sha512-2A2BgiKr5wupRxGj5m4bYTYvp5IpteqNLD+DMhy6KD5FxBmtXzSKtaUTAi0Clb3E+pFunkWiGLB1jhvEVIHGVw==}
+  '@amplitude/rrweb-record@2.1.8':
+    resolution: {integrity: sha512-6zern3HFkIzQXUgInrtqNVaS+K+eb5QbBOubHi9ZajytXGwg70sQmHcKtAQ6HFHam3MVAJFFEP2zIXlj0CX/ng==}
 
-  '@amplitude/rrweb-snapshot@2.1.9':
-    resolution: {integrity: sha512-sVRIhakiLO3dC7DGHeu/SFrCMTRb+NeDtYhS0ZlR0QBut8/3Zn7MMLEBJ2MrrfejuLjQfypzIgV4/eoW06/FkQ==}
+  '@amplitude/rrweb-snapshot@2.1.6':
+    resolution: {integrity: sha512-5PXSDEUKRiekXT3PkPXWkWwwbC5UXEc6re3wY+BN/E3c/uyU0V2YLhezZwHPbH+gf+KTMGKLyJRP/n+ToK0NVg==}
 
   '@amplitude/rrweb-types@2.1.5':
     resolution: {integrity: sha512-wP+LTKYQbZtwSzZQXfxNLFKjJdIfS/7ACYvfzuzmMUwddAvPTydq+n/mvR3gkJdK8PtLTDHOpR8s2sVV48IFog==}
@@ -1168,8 +1168,8 @@ packages:
   '@amplitude/rrweb-utils@2.1.2':
     resolution: {integrity: sha512-FRiJj7h1ziiWqW9hbmr1PfQoCgpX7zxhqVdlVaFE9NkqzXlePmStjOgkBLNnz/WbBD0A4pZp26o9Cy0he47Qwg==}
 
-  '@amplitude/rrweb@2.1.9':
-    resolution: {integrity: sha512-ragcMf33ZkljNdBsKyntZCTrlX+x47MFT4qfLjk1p7O4cG1O+/r2J3JGd8vRXlCUJ+uIDs/iJbuffKzU7cA9tQ==}
+  '@amplitude/rrweb@2.1.8':
+    resolution: {integrity: sha512-5Er20QyshpCKYE9hstRZqgUEEF7NCVxgJnHGwa9B/NGofckVyGdWrtv0U0mi1IyZEb3q2QNV61w/e5mNOD29iA==}
 
   '@amplitude/ua-parser-js@0.7.33':
     resolution: {integrity: sha512-wKEtVR4vXuPT9cVEIJkYWnlF++Gx3BdLatPBM+SZ1ztVIvnhdGBZR/mn9x/PzyrMcRlZmyi6L56I2J3doVBnjA==}
@@ -7553,20 +7553,20 @@ snapshots:
       react: 18.3.1
       react-native: 0.76.9(@babel/core@7.29.7(supports-color@8.1.1))(@babel/preset-env@7.28.6(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@react-native-community/cli@12.1.1(supports-color@8.1.1))(@types/react@18.3.31)(react@18.3.1)(supports-color@8.1.1)
 
-  '@amplitude/rrdom@2.1.9':
+  '@amplitude/rrdom@2.1.7':
     dependencies:
-      '@amplitude/rrweb-snapshot': 2.1.9
+      '@amplitude/rrweb-snapshot': 2.1.6
 
-  '@amplitude/rrweb-plugin-console-record@2.1.9(@amplitude/rrweb@2.1.9)':
+  '@amplitude/rrweb-plugin-console-record@2.1.8(@amplitude/rrweb@2.1.8)':
     dependencies:
-      '@amplitude/rrweb': 2.1.9
+      '@amplitude/rrweb': 2.1.8
 
-  '@amplitude/rrweb-record@2.1.9':
+  '@amplitude/rrweb-record@2.1.8':
     dependencies:
-      '@amplitude/rrweb': 2.1.9
+      '@amplitude/rrweb': 2.1.8
       '@amplitude/rrweb-types': 2.1.5
 
-  '@amplitude/rrweb-snapshot@2.1.9':
+  '@amplitude/rrweb-snapshot@2.1.6':
     dependencies:
       postcss: 8.5.15
 
@@ -7574,10 +7574,10 @@ snapshots:
 
   '@amplitude/rrweb-utils@2.1.2': {}
 
-  '@amplitude/rrweb@2.1.9':
+  '@amplitude/rrweb@2.1.8':
     dependencies:
-      '@amplitude/rrdom': 2.1.9
-      '@amplitude/rrweb-snapshot': 2.1.9
+      '@amplitude/rrdom': 2.1.7
+      '@amplitude/rrweb-snapshot': 2.1.6
       '@amplitude/rrweb-types': 2.1.5
       '@amplitude/rrweb-utils': 2.1.2
       '@types/css-font-loading-module': 0.0.7
