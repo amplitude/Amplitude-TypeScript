@@ -301,6 +301,27 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # ============================================================================
+      # TODO AFTER MERGE TO MAIN
+      # Once main has extract-package-builds.js and the tar dependency, remove the
+      # next two dry-run steps and the TOOLS variable from the restore step.
+      # All runs can then use: node scripts/publish/extract-package-builds.js --restore
+      # Also remove the .publish-tools/ prefix from both dry-run comparisons.
+      # ============================================================================
+      - name: (TEMPORARY) Check out dry-run validation tools
+        if: inputs.releaseType == 'dry-run'
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .publish-tools
+          persist-credentials: false
+
+      - name: (TEMPORARY) Install dry-run validation tools
+        if: inputs.releaseType == 'dry-run'
+        working-directory: .publish-tools
+        run: pnpm --filter . install --frozen-lockfile --ignore-scripts
+      # ============================================================================
       
       - name: Validate and restore versioned package outputs
         env:
