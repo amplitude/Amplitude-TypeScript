@@ -88,13 +88,13 @@ For contributions to version `1.x`, open a pull request against `v1.x`. For cont
 
 #### Merge
 
-Branches using the merge queue have three stable GitHub Actions checks.
+For branches using the merge queue, configure these three required checks.
 
 - **Nx CI result** requires the entire Node build, test and lint matrix plus the deprecated package, unused dependency and size checks. These run again on the combined queue commit. The queue measures bundle sizes against `.size-limit.js` without posting a PR comment.
-- **Check PR for semantic title** validates the individual PR title, including edits.
-- **Verify Semgrep PR scan** waits for `semgrep-cloud-platform/scan` from the Amplitude Semgrep app on the PR head SHA. If you rerun the managed scan on the same commit, rerun the verification job after it finishes.
+- **Check PR for semantic title** validates the individual PR title, including edits. It skips merge groups.
+- **`semgrep-cloud-platform/scan`** comes from Semgrep Managed Scans on PRs. On merge groups only, a GitHub Actions placeholder reports the same check name without running a second scan.
 
-The title and Semgrep jobs report as skipped on merge groups. For branch rules, select all three checks above from GitHub Actions. Requiring the managed Semgrep check directly would leave the queue waiting for a scan that only runs on PRs.
+Select **GitHub Actions** as the source for the first two checks. For `semgrep-cloud-platform/scan`, select **Any source** as described in [Semgrep’s merge queue guidance](https://docs.semgrep.dev/kb/semgrep-appsec-platform/no-runs-in-github-merge-queues#keep-semgrep-required-without-blocking-merge-queues). GitHub then accepts that check name from any publisher. Keep the placeholder restricted to `merge_group` so only Semgrep reports the check on PRs.
 
 After approval, merge the PR to the appropriate release branch. Merging alone does not publish a package; a maintainer must run the appropriate publishing workflow below.
 
