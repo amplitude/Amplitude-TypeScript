@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const fs = require('fs');
 const path = require('path');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
@@ -75,7 +76,8 @@ async function uploadArtifact(client, params) {
   });
   try {
     await client.send(command);
-    console.log(`[Publish to AWS S3] Upload success for ${params.Key}.`);
+    const sha256 = createHash('sha256').update(params.Body).digest('hex');
+    console.log(`[Publish to AWS S3] Upload success for ${params.Key}. SHA-256: ${sha256}`);
     return true;
   } catch (err) {
     // Recovery runs may encounter earlier uploads. Only a failed create-only
