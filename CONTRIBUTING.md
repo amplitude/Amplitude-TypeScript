@@ -114,7 +114,23 @@ All package S3 publish commands call `scripts/publish/upload-to-s3.js` from the
 package directory. Its package-specific configuration selects artifact files and
 versioned keys; Replay and GTM artifacts are required, while absent generic
 bundles/maps are skipped. GTM uses the sibling Browser package version and honors
-`DRY_RUN`. Keep these configurations in the shared uploader when adding artifacts.
+`DRY_RUN`. When adding artifacts, update both `upload-to-s3.js` and
+`check-cdn-assets.js` to use the same files and keys.
+
+Before stable and prerelease publishing, the dispatcher checks the public CDN for assets belonging to
+versions still missing from npm, including on recovery runs. Any existing asset
+blocks publication even when its SHA-256 matches. Investigate the earlier upload
+and compare the logged hashes before retrying. The CDN returns S3 403 responses
+for missing keys, so the check verifies a known public bundle is readable before
+accepting those responses as misses.
+
+Dry runs check all built assets and report failures as GitHub Actions warnings
+without blocking the preview. To run that comparison locally after building, run `node scripts/publish/check-cdn-assets.js --all`.
+This skips npm lookups and checks the current checkout's assets against the CDN.
+It compares SHA-256 hashes of decompressed JavaScript and compares source maps as
+JSON. Missing keys are logged and changes confined to `mappings` produce a warning.
+Other content differences, decoding failures and lookup errors exit nonzero.
+Release checks still compare the original bytes and block any existing key.
 
 The uploader uses the scoped `gha-amplitude-typescript-role`. Versioned
 artifacts use conditional PUT (`If-None-Match: *`): a 412 response means the key
