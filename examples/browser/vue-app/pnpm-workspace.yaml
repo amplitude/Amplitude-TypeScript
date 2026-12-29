@@ -23,6 +23,8 @@ overrides:
   'uuid@8': ^11.1.1
   'postcss-selector-parser@6': ^6.1.6
   'postcss-selector-parser@7': ^7.1.8
+  css-select@4: 7.0.0
+  htmlparser2@6: 12.0.0
   svgo@2: ^2.8.4
   ws@7: ^7.5.14
   ws@8: ^8.23.0

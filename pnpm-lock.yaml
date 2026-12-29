@@ -11,6 +11,7 @@ overrides:
   vite@7: ^7.3.8
   typescript: ^4.9.4
   nwsapi: 2.2.22
+  parse5@7: 8.1.1
   js-cookie: ^3.0.7
   js-yaml@3: ^3.15.2
   js-yaml@4: ^4.3.2
@@ -43,6 +44,7 @@ patchedDependencies:
   node-gyp@12.4.0: ab07dc3f97b15426d79c3f9fc08531fc289b988d3eea5ba1278f8fb223f2208b
   pacote@21.0.1: dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75
   pacote@21.5.2: dbca1780d6956ba2bb1c6ecf266b00ffc27fb48a93930d539cc40e21a518fb75
+  promzard@2.0.0: f1997add95828fd8b387409f1121715ea37b1f7544110ccbbb55406b0916784a
   source-map-resolve@0.6.0: a9a1b29f19ccef53e3a45786af34d932fa304cffed4ed627445ab9671028c802
 
 importers:
@@ -5889,9 +5891,9 @@ packages:
     resolution: {integrity: sha512-yjNnPr315/FjS4zIsUxYguYUPP2e1NK4d7E7ZOLiyYCcbFBiTMyID+2wvm2w6+pZ/odMA7cRkjhsPbltwBOrLg==}
     engines: {node: '>=8.6'}
 
-  entities@6.0.1:
-    resolution: {integrity: sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g==}
-    engines: {node: '>=0.12'}
+  entities@9.0.0:
+    resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
+    engines: {node: '>=20.19.0'}
 
   env-paths@2.2.1:
     resolution: {integrity: sha512-+h1lkLKhZMTYjog1VEpJNG7NZJWcuc2DDk/qsqSTRRCOXiLjeQ1d1/udrUGhqMxUgAlwKNZ0cf2uqan5GLuS2A==}
@@ -8566,8 +8568,8 @@ packages:
   parse-url@8.1.0:
     resolution: {integrity: sha512-xDvOoLU5XRrcOZvnI6b8zA6n9O9ejNk/GExuz1yBuWUGn9KA97GI6HTs6u02wKara1CeVmZhH+0TZFdWScR89w==}
 
-  parse5@7.3.0:
-    resolution: {integrity: sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==}
+  parse5@8.1.1:
+    resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
 
   parseurl@1.3.3:
     resolution: {integrity: sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==}
@@ -15107,7 +15109,7 @@ snapshots:
     dependencies:
       '@types/node': 18.19.130
       '@types/tough-cookie': 4.0.5
-      parse5: 7.3.0
+      parse5: 8.1.1
 
   '@types/json-schema@7.0.15': {}
 
@@ -16745,7 +16747,7 @@ snapshots:
     dependencies:
       ansi-colors: 4.1.3
 
-  entities@6.0.1: {}
+  entities@9.0.0: {}
 
   env-paths@2.2.1: {}
 
@@ -18074,7 +18076,7 @@ snapshots:
     dependencies:
       '@npmcli/package-json': 7.0.2
       npm-package-arg: 13.0.1
-      promzard: 2.0.0
+      promzard: 2.0.0(patch_hash=f1997add95828fd8b387409f1121715ea37b1f7544110ccbbb55406b0916784a)
       read: 4.1.0
       semver: 7.7.2
       validate-npm-package-license: 3.0.4
@@ -19156,7 +19158,7 @@ snapshots:
       https-proxy-agent: 5.0.1(supports-color@7.2.0)
       is-potential-custom-element-name: 1.0.1
       nwsapi: 2.2.22
-      parse5: 7.3.0
+      parse5: 8.1.1
       saxes: 6.0.0
       symbol-tree: 3.2.4
       tough-cookie: 4.1.4
@@ -21123,9 +21125,9 @@ snapshots:
     dependencies:
       parse-path: 7.1.0
 
-  parse5@7.3.0:
+  parse5@8.1.1:
     dependencies:
-      entities: 6.0.1
+      entities: 9.0.0
 
   parseurl@1.3.3: {}
 
@@ -21282,7 +21284,7 @@ snapshots:
       kleur: 3.0.3
       sisteransi: 1.0.5
 
-  promzard@2.0.0:
+  promzard@2.0.0(patch_hash=f1997add95828fd8b387409f1121715ea37b1f7544110ccbbb55406b0916784a):
     dependencies:
       read: 4.1.0
 
