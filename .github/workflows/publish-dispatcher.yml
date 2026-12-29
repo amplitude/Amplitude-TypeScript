@@ -195,12 +195,13 @@ jobs:
 
       # The private GTM wrapper embeds both SDK bundles and has no Lerna version hook on release.
       - name: Build GTM wrapper from versioned bundles
-        if: inputs.skipLernaVersion || steps.version.outputs.sha != steps.source.outputs.commit
+        if: inputs.releaseType == 'dry-run' || inputs.skipLernaVersion || steps.version.outputs.sha != steps.source.outputs.commit
         shell: bash
         env:
-          RECOVERY: ${{ inputs.skipLernaVersion }}
+          # Dry runs compare every asset, including unchanged Browser versions.
+          BUILD_ALL: ${{ inputs.releaseType == 'dry-run' || inputs.skipLernaVersion }}
         run: |
-          if [[ "$RECOVERY" != true ]]; then
+          if [[ "$BUILD_ALL" != true ]]; then
             manifest=packages/analytics-browser/package.json
             previous=$(git show "HEAD^:$manifest" | jq -er '.version')
             current=$(jq -er '.version' "$manifest")
@@ -306,7 +307,7 @@ jobs:
       # Once main has extract-package-builds.js and the tar dependency, remove the
       # next two dry-run steps and the TOOLS variable from the restore step.
       # All runs can then use: node scripts/publish/extract-package-builds.js --restore
-      # Also remove the .publish-tools/ prefix from the final dry-run comparison.
+      # Also remove the .publish-tools/ prefix from both dry-run comparisons.
       # ============================================================================
       - name: (TEMPORARY) Check out dry-run validation tools
         if: inputs.releaseType == 'dry-run'
@@ -326,6 +327,17 @@ jobs:
         env:
           TOOLS: ${{ inputs.releaseType == 'dry-run' && '.publish-tools' || '.' }}
         run: node "$TOOLS/scripts/publish/extract-package-builds.js" --restore
+
+      - name: Compare all CDN assets (dry-run)
+        if: inputs.releaseType == 'dry-run'
+        run: |
+          if ! node .publish-tools/scripts/publish/check-cdn-assets.js --all; then
+            echo "::warning::CDN comparison failed. Review the output above. Continuing the dry run."
+          fi
+
+      - name: Block publication if CDN assets exist without their npm version
+        if: inputs.releaseType != 'dry-run'
+        run: node scripts/publish/check-cdn-assets.js
 
       - name: Check AWS role for release uploads
         if: inputs.releaseType != 'dry-run'
