@@ -38,8 +38,28 @@ import { pageUrlEnrichmentPlugin } from '@amplitude/plugin-page-url-enrichment-b
 const pageUrlEnrichment = pageUrlEnrichmentPlugin();
 ```
 
-#### Options
+#### Classify navigation between subdomains
 
+By default, moving from `app.example.com` to `shop.example.com` counts as external navigation because the hostnames differ. To treat that transition as internal, replace the plugin declaration above with:
+
+```typescript
+const pageUrlEnrichment = pageUrlEnrichmentPlugin({
+  internalDomains: ['example.com'],
+});
+```
+
+The experimental `internalDomains` option defaults to `[]`. Pass lowercase hostname strings without a scheme or path. The plugin checks whether each hostname **contains** a configured string. For example, `example.com` also matches `notexample.com`. Use specific hostnames to narrow the match.
+
+When the plugin can access session storage, it sets `[Amplitude] Previous Page Type` as follows:
+
+| Previous page | Current page | Result with the configuration above |
+| --- | --- | --- |
+| No previous hostname | `shop.example.com` | `direct` |
+| `shop.example.com` | `shop.example.com` | `internal` |
+| `app.example.com` | `shop.example.com` | `internal` |
+| `news.example.org` | `shop.example.com` | `external` |
+
+Identical hostnames always count as internal. For different hostnames, both must match the list, though they can match different entries.
 
 ### 3. Install plugin to Amplitude SDK
 
@@ -70,4 +90,4 @@ This plugin adds Page URL properties to all events based on your configuration
 | `'[Amplitude] Page Title'`             | The website's title or `document.title`                                                                                                                              |
 | `'[Amplitude] Page URL'`               | The website's url excluding query parameters                                                                                                                         |
 | `'[Amplitude] Previous Page Location'` | The URL of the previous page the user visited; document.referrer if coming from an external domain; and using the sessionStorage which tracks the last url otherwise |
-| `'Amplitude] Previous Page Type'`      | A classification of the previous page (e.g., 'Internal', 'External', 'Direct'), typically derived from a custom function that analyzes the previous page's URL       |
+| `'[Amplitude] Previous Page Type'` | `direct`, `internal`, or `external` as described [above](#classify-navigation-between-subdomains). |
