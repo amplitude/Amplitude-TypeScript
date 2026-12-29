@@ -45,5 +45,10 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "resolutions": {
+    "**/terser": "^5.51.3",
+    "**/@typescript-eslint/typescript-estree/minimatch": "11.0.12",
+    "**/fast-xml-parser": "5.12.1"
   }
 }
