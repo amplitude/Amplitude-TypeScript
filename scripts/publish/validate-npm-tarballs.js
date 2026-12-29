@@ -11,13 +11,13 @@ async function inventory(file) {
   await tar.list({
     file,
     strict: true,
-    onReadEntry(entry) {
+    async onEntry(entry) {
       if (entry.type === 'Directory') return;
       const name = entry.path.replace(/^package\//, '');
       if (entry.type !== 'File' || files.has(name)) throw new Error(`Unexpected tar entry: ${name}`);
       const hash = createHash('sha256');
       files.set(name, hash);
-      entry.on('data', (chunk) => hash.update(chunk));
+      for await (const chunk of entry.body) hash.update(chunk);
     },
   });
   return new Map(Array.from(files, ([name, hash]) => [name, hash.digest('hex')]));

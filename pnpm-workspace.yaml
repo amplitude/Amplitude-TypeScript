@@ -27,10 +27,22 @@ overrides:
   follow-redirects@1: ^1.16.2
   'lerna>nx': ^22.7.10
   'lerna>@nx/devkit': ^22.7.10
-  fast-xml-parser@4: ^4.5.5
-  fast-xml-parser@5: ^5.7.0
+  # Upgrade only affected majors. Older glob and minimatch consumers use legacy APIs.
+  glob@11: 14.0.8
+  glob@13: 14.0.8
+  minimatch@9: 11.0.12
+  minimatch@10: 11.0.12
+  fast-xml-parser@4: 5.12.1
+  fast-xml-parser@5: ^5.12.1
+  uuid@9: 11.1.1
+  'source-map-resolve@0.6.0>decode-uri-component': 0.5.1
+  # These tools pin exact versions. Stop overriding when the pins change.
+  'nx>axios@1.18.1': ^1.21.0
+  'nx>brace-expansion@5.0.8': ^5.0.12
+  'nx>smol-toml@1.6.1': ^1.9.0
 
 patchedDependencies:
+  source-map-resolve@0.6.0: patches/source-map-resolve-decode-uri-component.patch
   lerna@9.0.7: patches/lerna-tar-8.patch
   node-gyp@12.4.0: patches/node-gyp-tar-8.patch
   pacote@21.0.1: patches/pacote-tar-8.patch
