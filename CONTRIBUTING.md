@@ -88,6 +88,14 @@ For contributions to version `1.x`, open a pull request against `v1.x`. For cont
 
 #### Merge
 
+Branches using the merge queue have three stable GitHub Actions checks.
+
+- **Nx CI result** requires the entire Node build, test and lint matrix plus the deprecated package, unused dependency and size checks. These run again on the combined queue commit. The queue measures bundle sizes against `.size-limit.js` without posting a PR comment.
+- **Check PR for semantic title** validates the individual PR title, including edits.
+- **Verify Semgrep PR scan** waits for `semgrep-cloud-platform/scan` from the Amplitude Semgrep app on the PR head SHA. If you rerun the managed scan on the same commit, rerun the verification job after it finishes.
+
+The title and Semgrep jobs report as skipped on merge groups. For branch rules, select all three checks above from GitHub Actions. Requiring the managed Semgrep check directly would leave the queue waiting for a scan that only runs on PRs.
+
 After approval, merge the PR to the appropriate release branch. Merging alone does not publish a package; a maintainer must run the appropriate publishing workflow below.
 
 #### Publishing NPM package for the first time

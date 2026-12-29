@@ -1,0 +1,38 @@
+name: Semgrep PR verification
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  checks: read
+
+jobs:
+  verify-semgrep:
+    # Managed scans run on PR heads only. Require this distinct Actions check
+    # so the queue can skip it without impersonating the Semgrep app.
+    name: Verify Semgrep PR scan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Wait for the Amplitude Semgrep app on the exact PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          for attempt in {1..40}; do
+            result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/commits/$PR_HEAD/check-runs" \
+              -F app_id=1167837 -f check_name=semgrep-cloud-platform/scan -f filter=latest \
+              --jq 'if .total_count > 1 then "ambiguous" else (.check_runs[0].conclusion // "pending") end')
+            case "$result" in
+              success) exit 0 ;;
+              pending) echo "Waiting for Semgrep ($attempt/40)"; sleep 20 ;;
+              *) echo "::error::Semgrep returned $result for $PR_HEAD"; exit 1 ;;
+            esac
+          done
+          echo "::error::No completed Semgrep scan for $PR_HEAD. Check the managed scan and rerun this job."
+          exit 1
