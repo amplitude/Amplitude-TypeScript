@@ -97,7 +97,7 @@
     "tar": "8.0.4",
     "ts-jest": "^29.0.3",
     "typescript": "^4.9.4",
-    "vite": "^6.3.4",
+    "vite": "^6.4.6",
     "yargs": "^17.7.1"
   },
   "lint-staged": {
