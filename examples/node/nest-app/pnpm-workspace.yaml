@@ -13,6 +13,7 @@ trustPolicyExclude:
 blockExoticSubdeps: true
 
 overrides:
+  cross-spawn@7: 7.1.2
   'brace-expansion@1': ^1.1.21
   'picomatch@2': ^2.3.2
   'baseline-browser-mapping@2': ^2.11.0
