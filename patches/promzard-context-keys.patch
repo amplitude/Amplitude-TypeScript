@@ -1,0 +1,12 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -75,3 +75,7 @@
+-    const body = `(function(${Object.keys(this.#ctx).join(', ')}) { ${files[this.#file]}\n })`
++    const keys = Object.keys(this.#ctx)
++    if (keys.some(key => !/^[A-Za-z_$][\w$]*$/.test(key))) {
++      throw new TypeError('Invalid promzard context key')
++    }
++    const body = `(function(${keys.join(', ')}) { ${files[this.#file]}\n })`
+     runInThisContext(body, this.#file).apply(this.#ctx, Object.values(this.#ctx))
+     this.#ctx.res = mod.exports

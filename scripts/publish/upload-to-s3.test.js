@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -77,7 +78,11 @@ function fixture(t, publisher) {
     const source = file.endsWith('-esm.js')
       ? `export { init } from "./${publisher.name}-2.0.0-index-min.js";`
       : 'export const init = () => {};';
-    const body = publisher.esmGraph ? (file.endsWith('.gz') ? gzipSync(`artifact:${file}`) : source) : `artifact:${file}`;
+    const body = publisher.esmGraph
+      ? file.endsWith('.gz')
+        ? gzipSync(`artifact:${file}`)
+        : source
+      : `artifact:${file}`;
     fs.writeFileSync(path.join(artifacts, file), body);
   }
   // Execute the command actually wired into each package, so stale paths fail.
@@ -172,6 +177,8 @@ for (const publisher of publishers) {
         file.endsWith('.map') ? undefined : file.endsWith('.br') ? 'br' : 'gzip',
       );
       const body = Buffer.from(call.body, 'base64');
+      const sha256 = createHash('sha256').update(body).digest('hex');
+      assert.ok(result.stdout.includes(`Upload success for libs/${publisher.keys[index]}. SHA-256: ${sha256}`));
       if (publisher.esmGraph) {
         const source = gunzipSync(body).toString();
         assert.equal(call.headers['if-none-match'], '*');
@@ -191,7 +198,9 @@ for (const publisher of publishers) {
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.calls.length, publisher.files.length);
     assert.match(result.stdout, /already exists/);
-    for (const file of publisher.files.filter((file) => mutableFiles.includes(file))) {
+    const updates = publisher.files.filter((file) => mutableFiles.includes(file));
+    assert.equal((result.stdout.match(/SHA-256:/g) ?? []).length, updates.length);
+    for (const file of updates) {
       assert.ok(result.stdout.includes(`Upload success for libs/${file}.`));
     }
   });
@@ -201,7 +210,7 @@ for (const publisher of publishers) {
       const result = fixture(t, publisher).execute(response);
       assert.equal(result.status, 1, result.stderr);
       assert.equal(result.calls.length, 1);
-      assert.doesNotMatch(result.stdout, /Success!|Nothing to deploy/);
+      assert.doesNotMatch(result.stdout, /Success!|Nothing to deploy|SHA-256:/);
     });
   }
 
@@ -240,6 +249,7 @@ test('GTM dry run does not send any S3 requests', (t) => {
   const publisher = publishers.find((publisher) => publisher.name === 'gtm-snippet');
   const result = fixture(t, publisher).execute('403', { DRY_RUN: 'true' });
   assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /SHA-256:/);
   assert.equal(result.calls.length, 0);
 });
 

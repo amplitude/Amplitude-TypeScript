@@ -5,11 +5,16 @@ packages:
   - examples/unified/react-native-app
 
 overrides:
+  'serialize-javascript@4': ^7.1.3
+  'diff@4': ^4.0.4
+  '@babel/core@7': ^7.29.6
   # Vite bundles launch-editor; keep its Windows command-injection fixes.
   vite@7: ^7.3.8
   typescript: ^4.9.4
   # Newer nwsapi regresses escaped numeric-leading ID selectors in jsdom tests.
   nwsapi: 2.2.22
+  # jsdom and its types still request parse5 7.
+  parse5@7: 8.1.1
   js-cookie: ^3.0.7
   # Keep scanner-reported transitive packages on patched releases in their existing majors.
   js-yaml@3: ^3.15.2
@@ -42,6 +47,8 @@ overrides:
   'nx>smol-toml@1.6.1': ^1.9.0
 
 patchedDependencies:
+  # Validate template parameter names until promzard ships a fix for GHSA-fc4x-77cm-c82f.
+  promzard@2.0.0: patches/promzard-context-keys.patch
   source-map-resolve@0.6.0: patches/source-map-resolve-decode-uri-component.patch
   lerna@9.0.7: patches/lerna-tar-8.patch
   node-gyp@12.4.0: patches/node-gyp-tar-8.patch
