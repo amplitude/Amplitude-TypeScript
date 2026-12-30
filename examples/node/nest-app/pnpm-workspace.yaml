@@ -18,6 +18,7 @@ overrides:
   'picomatch@2': ^2.3.2
   'baseline-browser-mapping@2': ^2.11.0
   '@babel/core@7': ^7.29.6
+  '@babel/generator@7': ^7.29.15
   'ajv@8': ^8.18.0
   'glob@13': 14.0.8
   'minimatch@10': 11.0.12
