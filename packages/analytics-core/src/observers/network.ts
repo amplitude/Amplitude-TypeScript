@@ -226,7 +226,7 @@ export class NetworkObserver {
      * If you do, please be careful to preserve the original functionality of fetch
      * and make sure another developer who is an expert reviews this change throughly
      */
-    this.globalScope.fetch = async (requestInfo?: RequestInfo | URL, requestInit?: RequestInit) => {
+    const observedFetch = async (requestInfo?: RequestInfo | URL, requestInit?: RequestInit) => {
       // 1: capture the start time and duration start time before the fetch call
       let timestamps;
       try {
@@ -273,6 +273,11 @@ export class NetworkObserver {
         throw originalError;
       }
     };
+    // React Native checks this marker before requesting native upload compression.
+    if ('polyfill' in originalFetch) {
+      Object.assign(observedFetch, { polyfill: originalFetch.polyfill });
+    }
+    this.globalScope.fetch = observedFetch;
   }
 
   /**

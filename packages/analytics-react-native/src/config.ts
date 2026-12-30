@@ -12,11 +12,11 @@ import {
   CookieStorage,
   getCookieName,
   getQueryParams,
-  FetchTransport,
 } from '@amplitude/analytics-core';
 
 import { LocalStorage } from './storage/local-storage';
 import RemnantDataMigration from './migration/remnant-data-migration';
+import { ReactNativeFetchTransport } from './transports/fetch';
 
 export const getDefaultConfig = () => {
   const cookieStorage = new MemoryStorage<UserSession>();
@@ -46,7 +46,7 @@ export const getDefaultConfig = () => {
     storageProvider: new MemoryStorage<Event[]>(),
     trackingSessionEvents: false,
     trackingOptions,
-    transportProvider: new FetchTransport(),
+    transportProvider: new ReactNativeFetchTransport(),
   };
 };
 
@@ -76,6 +76,7 @@ export class ReactNativeConfig extends Config implements IReactNativeConfig {
   trackingSessionEvents: boolean;
   trackingOptions: ReactNativeTrackingOptions;
   autocapture?: IReactNativeConfig['autocapture'];
+  enableRequestBodyCompression?: boolean;
   storage?: Storage<ReactNativeStorageData>;
 
   // NOTE: These protected properties are used to cache values from async storage
@@ -125,6 +126,7 @@ export class ReactNativeConfig extends Config implements IReactNativeConfig {
     this.trackingOptions = options?.trackingOptions ?? defaultConfig.trackingOptions;
     this.trackingSessionEvents = options?.trackingSessionEvents ?? defaultConfig.trackingSessionEvents;
     this.autocapture = options?.autocapture;
+    this.enableRequestBodyCompression = options?.enableRequestBodyCompression;
   }
 
   get deviceId() {
@@ -286,7 +288,7 @@ export const useReactNativeConfig = async (
       ...defaultConfig.trackingOptions,
       ...options?.trackingOptions,
     },
-    transportProvider: options?.transportProvider ?? new FetchTransport(),
+    transportProvider: options?.transportProvider ?? defaultConfig.transportProvider,
     userId,
   });
 
