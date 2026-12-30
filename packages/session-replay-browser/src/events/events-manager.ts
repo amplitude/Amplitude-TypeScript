@@ -7,7 +7,7 @@ import {
 
 import { SessionReplayJoinedConfig } from '../config/types';
 import { MAX_SINGLE_EVENT_SIZE } from '../constants';
-import { utf8ByteLengthIfOver } from '../utils/utf8-byte-length';
+import { utf8ByteLength, utf8ByteLengthIfOver } from '../utils/utf8-byte-length';
 import { getStorageSize } from '../helpers';
 import { PayloadBatcher, SessionReplayTrackDestination } from '../track-destination';
 import { SessionReplayEventsIDBStore } from './events-idb-store';
@@ -34,8 +34,13 @@ export type EventsManagerWithBeacon<Type extends EventType> = AmplitudeSessionRe
  * - `send`: no gate, or the batch's session has passed it.
  * - `hold`: the batch's session is the current one and hasn't passed yet.
  * - `drop`: the batch's session ended without passing, so it never will.
+ * - `buffer` (pre-recording): the session has not matched targeting yet. Events go to an
+ *   in-memory buffer instead of the store, and are uploaded only if it matches.
  */
-export type SendDecision = 'send' | 'hold' | 'drop';
+export type SendDecision = 'send' | 'hold' | 'drop' | 'buffer';
+
+// Pre-recording: each uploaded chunk stays well below the 10 MB ingest split threshold.
+const PRE_RECORD_CHUNK_BYTES = 1_000_000;
 
 export const createEventsManager = async <Type extends EventType>({
   config,
@@ -160,6 +165,49 @@ export const createEventsManager = async <Type extends EventType>({
     }
   };
 
+  // Pre-recording buffer: the current session's events from the start of recording until it
+  // matches targeting. Memory only, never in the store (so sendStoredEvents can't upload it on a
+  // later page load) and never in the beacon buffer (so an unmatched session never leaves the page).
+  const preRecordBySession = new Map<number, { events: string[]; bytes: number }>();
+
+  const bufferPreRecordEvent = (sessionId: number, data: string) => {
+    // Only the current session can be buffering; anything else is a stale unmatched session.
+    for (const key of preRecordBySession.keys()) {
+      if (String(key) !== String(sessionId)) preRecordBySession.delete(key);
+    }
+    let buf = preRecordBySession.get(sessionId);
+    if (!buf) {
+      buf = { events: [], bytes: 0 };
+      preRecordBySession.set(sessionId, buf);
+    }
+    buf.events.push(data);
+    buf.bytes += utf8ByteLength(data);
+  };
+
+  const flushPreRecord = (sessionId: number, deviceId: string) => {
+    const buf = preRecordBySession.get(sessionId);
+    preRecordBySession.delete(sessionId);
+    if (!buf || buf.events.length === 0) return;
+    config.loggerProvider.log(
+      `Uploading ${buf.events.length} pre-recorded event(s) (${Math.round(
+        buf.bytes / 1024,
+      )} KB) for session ${sessionId}.`,
+    );
+    let chunk: string[] = [];
+    let chunkBytes = 0;
+    for (const e of buf.events) {
+      const size = utf8ByteLength(e);
+      if (chunk.length > 0 && chunkBytes + size > PRE_RECORD_CHUNK_BYTES) {
+        sendEventsList({ events: chunk, sessionId, deviceId });
+        chunk = [];
+        chunkBytes = 0;
+      }
+      chunk.push(e);
+      chunkBytes += size;
+    }
+    if (chunk.length > 0) sendEventsList({ events: chunk, sessionId, deviceId });
+  };
+
   /**
    * Immediately sends events to the track destination.
    */
@@ -237,6 +285,8 @@ export const createEventsManager = async <Type extends EventType>({
   };
 
   const releaseHeldSequences = (sessionId: number, deviceId: string) => {
+    // Pre-recorded events are the oldest of the session, so they go out first.
+    flushPreRecord(sessionId, deviceId);
     const held = heldBySession.get(sessionId);
     if (!held) return;
     heldBySession.delete(sessionId);
@@ -253,7 +303,10 @@ export const createEventsManager = async <Type extends EventType>({
     // current session right after calling sendEvents() for the previous one.
     const decision = getSendDecision?.(sessionId) ?? 'send';
     if (decision !== 'send') {
-      if (decision === 'drop') heldBySession.delete(sessionId);
+      if (decision === 'drop') {
+        heldBySession.delete(sessionId);
+        preRecordBySession.delete(sessionId);
+      }
       return;
     }
     // Snapshot the absolute end-index before the async store read so that any events
@@ -312,6 +365,12 @@ export const createEventsManager = async <Type extends EventType>({
     // Decide synchronously before the async store write, for the same reason as
     // sendCurrentSequenceEvents.
     const decision = getSendDecision?.(sessionId) ?? 'send';
+    if (decision === 'buffer') {
+      // Not in the store (so sendStoredEvents can't upload it on a later page load) and not in
+      // the beacon buffer (so an unmatched session never leaves the page).
+      bufferPreRecordEvent(sessionId, event.data);
+      return;
+    }
     // Record the absolute index of this event in the beacon buffer before the async
     // store operation. If a batch split occurs, we advance the window up to (but not
     // including) this event so that it starts the next pending window.
@@ -327,6 +386,7 @@ export const createEventsManager = async <Type extends EventType>({
           releaseHeldSequences(sessionId, deviceId);
         } else if (decision === 'drop') {
           heldBySession.delete(sessionId);
+          preRecordBySession.delete(sessionId);
           // A session that never passed the gate: nothing of it should reach a beacon.
           advanceBeaconWindow(sessionId, Infinity);
         }
