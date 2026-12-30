@@ -2,7 +2,14 @@ name: Continuous Integration (Nx)
 
 on:
   pull_request:
-    types: [opened, synchronize]
+    types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
+
+# A queue entry can combine several PRs and can target prerelease.
+env:
+  NX_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+  NX_HEAD: ${{ github.sha }}
 
 jobs:
   check-deprecated-packages:
@@ -16,10 +23,7 @@ jobs:
           fetch-depth: 0  # Required to compare with base branch
       
       - name: Check for new usage of deprecated packages
-        env:
-          GITHUB_BASE_REF: ${{ github.base_ref }}
-        run: |
-          bash scripts/check-deprecated-packages.sh
+        run: bash scripts/check-deprecated-packages.sh "${NX_BASE:?Missing base SHA}"
 
   check-unused-dependencies:
     name: Check Unused Dependencies
@@ -39,26 +43,21 @@ jobs:
   check-size-limits:
     name: Check Size Limits
     runs-on: ubuntu-latest
-    env:
-      NX_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'origin/main~1' }}
-      NX_HEAD: ${{ github.sha }}
     steps:
       - name: Check out git repository
         uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3
         with:
           fetch-depth: 0
 
-      # size-limit-action installs dependencies itself, so install is skipped.
+      # On PRs, size-limit-action handles installation and posts the comparison.
       #
-      # This action must exist on the base branch: size-limit-action runs
-      # `git checkout -f <base>` to measure baseline sizes and never switches
-      # back, so the base branch is what's on disk when this job's post steps
-      # run. main carries it, and this workflow only exists on main.
+      # Keep setup-node-pnpm on the base branch too. The comparison leaves
+      # that branch checked out when the local action's post steps run.
       - name: Setup Node and pnpm
         uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: 24
-          install: 'false'
+          install: ${{ github.event_name == 'merge_group' }}
 
       - name: Restore Nx cache
         uses: actions/cache/restore@d4323d4df104b026a6aa633fdb11d772146be0bf # v4
@@ -67,10 +66,19 @@ jobs:
           key: nx-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'nx.json') }}
 
       - uses: amplitude/size-limit-action@4e1edb0640c038931ec24aac3032316ba8c69dd4
+        if: github.event_name == 'pull_request'
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           package_manager: pnpm
           build_script: build:nx
+
+      # A merge group has no PR to comment on. Check all size budgets
+      # against the combined tree, including bundles unaffected by the last PR.
+      - name: Check queued bundle sizes
+        if: github.event_name == 'merge_group'
+        run: |
+          pnpm build:nx
+          pnpm exec size-limit
 
       # TODO: Move the cache saving to a job on the main branch
       - name: Save Nx cache
@@ -88,10 +96,6 @@ jobs:
         os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     
-    env:
-      NX_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'origin/main~1' }}
-      NX_HEAD: ${{ github.sha }}
-
     steps:
       - name: Check out git repository
         uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3
@@ -102,11 +106,6 @@ jobs:
         uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: ${{ matrix.node-version }}
-
-      - name: Set up NX base for affected commands
-        run: |
-          # Ensure we have the main branch reference for NX affected commands
-          git fetch origin main:main --depth=1 || git fetch origin main --depth=1
 
       - name: Build affected packages
         run: |
@@ -130,3 +129,15 @@ jobs:
 
       - name: Lint affected packages
         run: pnpm lint:nx-affected
+
+  nx-result:
+    name: Nx CI result
+    needs: [build, check-deprecated-packages, check-unused-dependencies, check-size-limits]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every build and package check to pass
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length > 0 and all(.[]; . == "success")' <<< "$RESULTS"

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Script to check for new usage of deprecated packages in PRs
+# Check for new usage of deprecated packages in PRs and merge groups.
 # Exits with error if:
 # - New dependencies on deprecated packages are detected
 # - Code changes are made to deprecated package directories
@@ -11,24 +11,31 @@ DEPRECATED_PACKAGES=("@amplitude/analytics-types" "@amplitude/analytics-client-c
 DEPRECATED_PACKAGE_DIRS=("packages/analytics-types")
 FAILED=0
 
+# CI passes the event's exact base SHA. Retain the branch fallback for local use.
+BASE=${1:-origin/${GITHUB_BASE_REF:-main}}
+# Fail on invalid revisions instead of treating a failed diff as an empty one.
+CHANGES=$(git diff --name-only "$BASE"...HEAD)
+
 echo "Checking for new usage of deprecated packages..."
 
 # Check for code changes in deprecated package directories
 echo "Checking for code changes in deprecated packages..."
 for DIR in "${DEPRECATED_PACKAGE_DIRS[@]}"; do
-  CHANGED_IN_DIR=$(git diff --name-only origin/${GITHUB_BASE_REF:-main}...HEAD | grep "^$DIR/" || true)
+  CHANGED_IN_DIR=$(grep "^$DIR/" <<< "$CHANGES" || true)
   
   if [ -n "$CHANGED_IN_DIR" ]; then
     echo "❌ ERROR: Code changes detected in deprecated package '$DIR'"
     echo "Changed files:"
-    echo "$CHANGED_IN_DIR" | sed 's/^/   - /'
+    while IFS= read -r path; do
+      printf '   - %s\n' "$path"
+    done <<< "$CHANGED_IN_DIR"
     echo ""
     FAILED=1
   fi
 done
 
 # Get the list of changed package.json files
-CHANGED_FILES=$(git diff --name-only origin/${GITHUB_BASE_REF:-main}...HEAD | grep 'package.json$' || true)
+CHANGED_FILES=$(grep 'package\.json$' <<< "$CHANGES" || true)
 
 if [ -z "$CHANGED_FILES" ]; then
   echo "✓ No package.json files changed"
@@ -38,7 +45,8 @@ else
   echo ""
 fi
 
-for FILE in $CHANGED_FILES; do
+while IFS= read -r FILE; do
+  [ -n "$FILE" ] || continue
   if [ ! -f "$FILE" ]; then
     echo "Skipping deleted file: $FILE"
     continue
@@ -51,7 +59,7 @@ for FILE in $CHANGED_FILES; do
     CURRENT_HAS=$(grep -c "\"$PACKAGE\"" "$FILE" || true)
     
     # Check if the package was present in the base branch
-    BASE_HAS=$(git show origin/${GITHUB_BASE_REF:-main}:"$FILE" 2>/dev/null | grep -c "\"$PACKAGE\"" || true)
+    BASE_HAS=$(git show "$BASE:$FILE" 2>/dev/null | grep -c "\"$PACKAGE\"" || true)
     
     # If it's newly added (present now but not before)
     if [ "$CURRENT_HAS" -gt 0 ] && [ "$BASE_HAS" -eq 0 ]; then
@@ -66,7 +74,7 @@ for FILE in $CHANGED_FILES; do
       echo "   ℹ️  Existing dependency on '$PACKAGE' found (grandfathered in)"
     fi
   done
-done
+done <<< "$CHANGED_FILES"
 
 if [ "$FAILED" -eq 1 ]; then
   echo ""

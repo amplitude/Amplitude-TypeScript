@@ -2,11 +2,15 @@ name: Semantic PR Check
 
 on:
   pull_request:
-    types: [opened, synchronize, edited]
+    types: [opened, synchronize, reopened, edited]
+  merge_group:
+    types: [checks_requested]
 
 jobs:
-  pr-title-check: 
+  pr-title-check:
     name: Check PR for semantic title
+    # Individual titles are checked before queue entry. Merge groups have no title.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: PR title is valid
