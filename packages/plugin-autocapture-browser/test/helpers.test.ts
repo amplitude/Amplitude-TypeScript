@@ -18,6 +18,8 @@ import {
   resolveHistoryNavigationUrl,
   getClickCellProperties,
   resolveClickCellConfig,
+  isUrlAllowed,
+  isUntrackedInputType,
 } from '../src/helpers';
 import { autocapturePlugin } from '../src/autocapture-plugin';
 import { mockWindowLocationFromURL } from './utils';
@@ -1114,5 +1116,59 @@ describe('getClickCellProperties', () => {
       throw new Error('detached');
     };
     expect(getClickCellProperties(pointerClick(10, 10), element, config)).toEqual({});
+  });
+});
+
+describe('isUrlAllowed', () => {
+  test('checks the current page URL by default', () => {
+    expect(isUrlAllowed({ pageUrlAllowlist: [window.location.href] })).toBe(true);
+    expect(isUrlAllowed({ pageUrlAllowlist: ['https://www.other.com/page'] })).toBe(false);
+  });
+
+  test('checks the given URL instead of the current page', () => {
+    const options = { pageUrlAllowlist: [new RegExp('https://www.other.com/.*')] };
+    expect(isUrlAllowed(options, 'https://www.other.com/checkout')).toBe(true);
+    expect(isUrlAllowed(options, 'https://www.test.com/page')).toBe(false);
+  });
+
+  test('lets the exclude list win over the allow list', () => {
+    const options = {
+      pageUrlAllowlist: [new RegExp('https://www.test.com/.*')],
+      pageUrlExcludelist: ['https://www.test.com/admin'],
+    };
+    expect(isUrlAllowed(options, 'https://www.test.com/page')).toBe(true);
+    expect(isUrlAllowed(options, 'https://www.test.com/admin')).toBe(false);
+  });
+
+  test('allows every URL without lists', () => {
+    expect(isUrlAllowed({}, 'https://www.any.com/')).toBe(true);
+    expect(isUrlAllowed({ pageUrlExcludelist: [] }, 'https://www.any.com/')).toBe(true);
+  });
+
+  test('accepts the full autocapture options object', () => {
+    expect(
+      isUrlAllowed(
+        { cssSelectorAllowlist: ['button'], pageUrlAllowlist: [new RegExp('https://www.test.com/.*')] },
+        'https://www.test.com/page',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('isUntrackedInputType', () => {
+  test.each(['hidden', 'password', 'PASSWORD', 'Hidden'])('is true for type="%s"', (type) => {
+    const input = document.createElement('input');
+    input.setAttribute('type', type);
+    expect(isUntrackedInputType(input)).toBe(true);
+  });
+
+  test.each(['text', 'checkbox', 'submit'])('is false for type="%s"', (type) => {
+    const input = document.createElement('input');
+    input.setAttribute('type', type);
+    expect(isUntrackedInputType(input)).toBe(false);
+  });
+
+  test('is false without a type attribute', () => {
+    expect(isUntrackedInputType(document.createElement('button'))).toBe(false);
   });
 });
