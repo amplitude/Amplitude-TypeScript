@@ -5,6 +5,7 @@ import {
   SAFE_HEADERS,
   networkObserver,
 } from '../src/index';
+import { Logger } from '../src/logger';
 import { NetworkObserver } from '../src/observers/network';
 import {
   FetchRequestBody,
@@ -933,6 +934,90 @@ describe('observeXhr', () => {
   });
 
   afterAll(() => {});
+
+  describe('xhr.open and xhr.send error handling', () => {
+    function setup({ open, send, logger }: { open?: jest.Mock; send?: jest.Mock; logger?: Logger }) {
+      class XHR extends MockXHR {}
+      XHR.prototype.open = open ?? originalMockXhrOpen;
+      XHR.prototype.send = send ?? originalMockXhrSend;
+      XHR.prototype.setRequestHeader = originalMockXhrSetRequestHeader;
+      jest.spyOn(Global, 'getGlobalScope').mockReturnValue({
+        fetch: jest.fn(),
+        XMLHttpRequest: XHR,
+      } as unknown as typeof globalThis);
+      new NetworkObserver(logger).subscribe(new NetworkEventCallback(jest.fn()));
+      return new XHR() as unknown as XMLHttpRequest;
+    }
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('forwards all open arguments exactly once when storing the event fails', () => {
+      const open = jest.fn();
+      const xhr = setup({ open });
+      const setEvent = jest.fn(() => {
+        throw new Error('cannot store event');
+      });
+      Object.defineProperty(xhr, '$$AmplitudeAnalyticsEvent', { set: setEvent });
+
+      xhr.open('POST', '/data', false, 'user', 'password');
+
+      expect(setEvent).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith('POST', '/data', false, 'user', 'password');
+      expect(open.mock.instances[0]).toBe(xhr);
+    });
+
+    it('propagates the original open error even when storing the event fails', () => {
+      const error = new Error('open failed');
+      const open = jest.fn(() => {
+        throw error;
+      });
+      const xhr = setup({ open });
+      Object.defineProperty(xhr, '$$AmplitudeAnalyticsEvent', { writable: false });
+
+      expect(() => xhr.open('GET', '/data')).toThrow(error);
+      expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    it('forwards the body exactly once when listener registration fails', () => {
+      const send = jest.fn();
+      const logger = new Logger();
+      const debug = jest.spyOn(logger, 'debug').mockImplementation(() => {
+        throw new Error('logging failed');
+      });
+      const xhr = setup({ send, logger });
+      xhr.open('POST', '/data');
+      jest.spyOn(xhr, 'addEventListener').mockImplementation(() => {
+        throw new Error('listener registration failed');
+      });
+
+      xhr.send('body');
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(debug).toHaveBeenCalled();
+      expect(send).toHaveBeenCalledWith('body');
+      expect(send.mock.instances[0]).toBe(xhr);
+    });
+
+    it('propagates the original send error even when reading the event fails', () => {
+      const error = new Error('send failed');
+      const send = jest.fn(() => {
+        throw error;
+      });
+      const xhr = setup({ send });
+      xhr.open('POST', '/data');
+      Object.defineProperty(xhr, '$$AmplitudeAnalyticsEvent', {
+        get() {
+          throw new Error('event unavailable');
+        },
+      });
+
+      expect(() => xhr.send()).toThrow(error);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+  });
 
   describe('calls mock XHR', () => {
     // eslint-disable-next-line jest/no-done-callback
