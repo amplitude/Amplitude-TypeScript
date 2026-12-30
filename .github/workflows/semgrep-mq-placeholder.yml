@@ -1,0 +1,18 @@
+name: Semgrep merge queue placeholder
+
+# Only the Semgrep app should report this check on pull requests.
+# https://docs.semgrep.dev/kb/semgrep-appsec-platform/no-runs-in-github-merge-queues
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  semgrep-mq-placeholder:
+    name: semgrep-cloud-platform/scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Acknowledge PR-only scanning
+        run: echo "Semgrep scans individual PRs. This queue placeholder does not scan the merged commit."
