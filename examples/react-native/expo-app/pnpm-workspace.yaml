@@ -26,6 +26,7 @@ overrides:
   'baseline-browser-mapping@2': ^2.11.0
   'ajv@8': ^8.18.0
   '@babel/core@7': ^7.29.6
+  '@babel/generator@7': ^7.29.15
   'brace-expansion@2': ^2.1.7
   'picomatch@2': ^2.3.2
   'picomatch@4': ^4.0.4
@@ -39,11 +40,11 @@ overrides:
   js-yaml@4: ^4.3.2
   '@babel/plugin-transform-modules-systemjs@7': ^7.29.8
   'node-forge@1': ^1.4.4
-  ws@6: ^6.2.7
-  ws@7: ^7.5.14
-  ws@8: ^8.23.0
-  '@expo/cli@0.22.28>tar': 8.0.4
-  'cacache@18.0.4>tar': 8.0.4
+  ws@6: ^6.2.8
+  ws@7: ^7.5.15
+  ws@8: ^8.23.2
+  '@expo/cli@0.22.28>tar': 8.1.9
+  'cacache@18.0.4>tar': 8.1.9
   follow-redirects@1: ^1.16.2
   'fast-xml-parser@4': 5.12.1
   metro-babel-transformer: 0.81.5
