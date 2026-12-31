@@ -1,11 +1,22 @@
-import { Plugin, PluginType, type SegmentEvent, EventType, SegmentClient } from '@segment/analytics-react-native';
+import {
+  Plugin,
+  PluginType,
+  type SegmentEvent,
+  type IdentifyEventType,
+  EventType,
+  SegmentClient,
+} from '@segment/analytics-react-native';
+import { Platform } from 'react-native';
 
 import {
   type SessionReplayConfig,
+  getSessionId as getReplaySessionId,
   init,
+  onEvent,
   setDeviceId,
   setOptOut,
   setSessionId,
+  setUserProperties,
   start,
   stop,
   teardown,
@@ -56,6 +67,7 @@ export class SegmentSessionReplayPlugin extends Plugin {
   // @review: This is to ensure the plugin is initialized before the first event is processed.
   // because `configure` is not asynchronous
   private initPromise: Promise<void> | null = null;
+  private replayQueue = Promise.resolve();
 
   constructor(config: SegmentSessionReplayPluginConfig) {
     super();
@@ -65,9 +77,19 @@ export class SegmentSessionReplayPlugin extends Plugin {
   async configure(analytics: SegmentClient): Promise<void> {
     super.configure(analytics);
     const { autoStart = true, ...sessionReplayConfig } = this.sessionReplayConfig;
-    this.initPromise = init({
-      deviceId: analytics.userInfo.get().anonymousId,
+    const { anonymousId, traits } = analytics.userInfo.get();
+    const initialConfig = {
+      deviceId: anonymousId,
       ...sessionReplayConfig,
+    };
+    const sessionId = Platform.OS === 'android' ? initialConfig.sessionId : undefined;
+    // Android evaluates targeting as soon as a valid session ID is set.
+    if (sessionId !== undefined) initialConfig.sessionId = -1;
+    this.initPromise = init(initialConfig).then(async () => {
+      if (traits && Object.keys(traits).length > 0) {
+        await setUserProperties(traits);
+      }
+      if (sessionId !== undefined) await setSessionId(sessionId);
     });
     await this.initPromise;
 
@@ -77,21 +99,37 @@ export class SegmentSessionReplayPlugin extends Plugin {
   }
 
   async execute(event: SegmentEvent): Promise<SegmentEvent> {
-    await this.initPromise;
+    void this.enqueueReplayOperation(async () => {
+      const sessionId = getSessionId(event);
+      if (Platform.OS === 'android' && event.type === EventType.IdentifyEvent) {
+        await this.applyAndroidIdentify(event, sessionId);
+        return;
+      }
+      await setSessionId(sessionId);
+      await setDeviceId(getDeviceId(event));
 
-    const sessionId = getSessionId(event);
-    const deviceId = getDeviceId(event);
+      if (event.type === EventType.TrackEvent) {
+        await onEvent({ event_type: event.event, event_properties: event.properties });
+      } else if (event.type === EventType.ScreenEvent) {
+        // The name Segment's Amplitude (Actions) destination gives screen calls by default.
+        await onEvent({ event_type: `Viewed ${event.name}`, event_properties: event.properties });
+      }
+    });
 
-    await setSessionId(sessionId);
-    await setDeviceId(deviceId);
-
+    // Keep the Segment event moving if replay fails.
+    await this.replayQueue;
     return event;
   }
 
-  async shutdown(): Promise<void> {
-    await this.initPromise;
-    await teardown();
-    this.initPromise = null;
+  reset(): Promise<void> {
+    return this.enqueueReplayOperation(() => setUserProperties({}));
+  }
+
+  shutdown(): Promise<void> {
+    return this.enqueueReplayOperation(async () => {
+      await teardown();
+      this.initPromise = null;
+    });
   }
 
   async start(): Promise<void> {
@@ -107,6 +145,33 @@ export class SegmentSessionReplayPlugin extends Plugin {
   async setOptOut(optOut: boolean): Promise<void> {
     await this.initPromise;
     await setOptOut(optOut);
+  }
+
+  private async applyAndroidIdentify(event: IdentifyEventType, sessionId: number): Promise<void> {
+    const activeSessionId = sessionId === -1 ? -1 : await getReplaySessionId();
+    const shouldActivateSession = activeSessionId === null || String(activeSessionId) !== String(sessionId);
+    const previousSessionId = shouldActivateSession && activeSessionId !== -1 ? activeSessionId : null;
+
+    // A valid session evaluates targeting immediately. Apply the incoming identity while no session is active.
+    if (previousSessionId !== null) await setSessionId(-1);
+    try {
+      await setDeviceId(getDeviceId(event));
+      // Segment attaches the merged traits to the identify event before enrichment.
+      if (event.traits) await setUserProperties(event.traits);
+    } catch (error) {
+      if (previousSessionId !== null) await setSessionId(previousSessionId);
+      throw error;
+    }
+    if (shouldActivateSession) await setSessionId(sessionId);
+  }
+
+  private enqueueReplayOperation(operation: () => Promise<void>): Promise<void> {
+    const result = this.replayQueue.then(async () => {
+      await this.initPromise;
+      await operation();
+    });
+    this.replayQueue = result.catch(() => undefined);
+    return result;
   }
 }
 

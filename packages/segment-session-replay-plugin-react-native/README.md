@@ -41,10 +41,10 @@ const sessionReplayConfig = {
 };
 
 // Add the Amplitude session plugin first (required for session ID extraction)
-await segmentClient.add({ plugin: new AmplitudeSessionPlugin() });
+segmentClient.add({ plugin: new AmplitudeSessionPlugin() });
 
 // Add the session replay plugin to Segment
-await segmentClient.add(createSegmentSessionReplayPlugin(sessionReplayConfig));
+segmentClient.add({ plugin: createSegmentSessionReplayPlugin(sessionReplayConfig) });
 ```
 
 ### Plugin Configuration
@@ -62,7 +62,7 @@ Set `autoStart: false` to control when recording begins, then call `start()` fro
 ```js
 import { start } from '@amplitude/session-replay-react-native';
 
-await segmentClient.add(createSegmentSessionReplayPlugin({ ...sessionReplayConfig, autoStart: false }));
+segmentClient.add({ plugin: createSegmentSessionReplayPlugin({ ...sessionReplayConfig, autoStart: false }) });
 
 // later, once you're ready to record
 await start();
@@ -84,5 +84,20 @@ For every event, the plugin:
 - Extracts device ID from event context or anonymous ID
 - Forwards both to Session Replay so the recording is attributed correctly
 
+On Android, an Identify event without a session ID applies its traits to the active session.
+
 Events are passed through unmodified; the plugin does not add properties to them.
+
+### Targeted Replay Capture (Android)
+
+When a targeting rule applies, it replaces the sample rate. The plugin forwards what
+Session Replay needs to evaluate the rule:
+
+- **Track events**, with their name and properties.
+- **Screen events**, named `Viewed {name}`. This is the default in Segment's Amplitude
+  (Actions) destination. A rule won't match screen events if you changed that mapping.
+- **User traits**, as user properties.
+
+This requires `@amplitude/session-replay-react-native` 1.3.0 or later. Update both
+packages together.
 
