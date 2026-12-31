@@ -101,3 +101,9 @@ Session Replay needs to evaluate the rule:
 This requires `@amplitude/session-replay-react-native` 1.3.0 or later. Update both
 packages together.
 
+### Jetpack Compose content (Android)
+
+If your app displays Compose content, follow the
+[Compose setup](https://github.com/amplitude/Amplitude-TypeScript/tree/main/packages/session-replay-react-native#jetpack-compose-content-android)
+for `@amplitude/session-replay-react-native`.
+

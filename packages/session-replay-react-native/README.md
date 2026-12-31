@@ -8,6 +8,47 @@ Amplitude Session Replay for React Native
 npm install @amplitude/session-replay-react-native
 ```
 
+## Jetpack Compose content (Android)
+
+Apply the Session Replay Gradle plugin if your app displays Jetpack Compose
+content, including React Native views inside `react-native-pager-view` 9 and
+later. Without the plugin, that content appears as a gray block in replays.
+Apps without Compose can skip this setup. The plugin supports Compose 1.9
+through 1.13. Update any Compose dependencies below 1.9.
+
+**Without Expo prebuild.** Add the plugin to the `plugins` block at the top of
+`android/app/build.gradle`, after `buildscript` if present.
+
+```groovy
+plugins {
+    id "com.amplitude.session-replay" version "1.3.0"
+}
+```
+
+`react-native-pager-view` 9.x and 10.x default to Compose 1.7.8, which fails the
+build. If you use them, set `ext.composeVersion` in `android/build.gradle` before
+applying the React Native root project plugin. If something else in your app brings
+a newer Compose, such as `@expo/ui`, use that version instead of 1.9.5.
+
+```groovy
+ext.composeVersion = "1.9.5"
+apply plugin: "com.facebook.react.rootproject"
+```
+
+**With Expo prebuild.** Add the config plugin to `app.json`. Set `composeVersion`
+as described above, or leave it out if you don't use `react-native-pager-view` or
+your Gradle files already set it.
+
+```json
+{
+  "expo": {
+    "plugins": [
+      ["@amplitude/session-replay-react-native/expo-compose", { "composeVersion": "1.9.5" }]
+    ]
+  }
+}
+```
+
 ## React Native New Architecture
 
 This SDK supports both the New Architecture (Bridgeless / TurboModules) and the
