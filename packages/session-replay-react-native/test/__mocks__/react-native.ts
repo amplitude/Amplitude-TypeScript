@@ -5,6 +5,12 @@
 // now reads back through the bridge, can be exercised end to end.
 let customSessionId = '-1';
 
+function deepFreeze(value: unknown): void {
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  Object.values(value).forEach(deepFreeze);
+}
+
 const ampNativeSessionReplay = {
   isRecording: jest.fn(() => Promise.resolve(false)),
   addListener: jest.fn(),
@@ -14,6 +20,14 @@ const ampNativeSessionReplay = {
     return Promise.resolve();
   }),
   start: jest.fn().mockResolvedValue(undefined),
+  onEvent: jest.fn((_eventType: string, eventProperties: Record<string, unknown> | null) => {
+    deepFreeze(eventProperties);
+    return Promise.resolve();
+  }),
+  setUserProperties: jest.fn((userProperties: Record<string, unknown>) => {
+    deepFreeze(userProperties);
+    return Promise.resolve();
+  }),
   stop: jest.fn().mockResolvedValue(undefined),
   teardown: jest.fn(() => {
     customSessionId = '-1';

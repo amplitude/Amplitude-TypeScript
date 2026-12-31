@@ -15,6 +15,8 @@ export interface Spec extends TurboModule {
   addListener(eventName: string): void;
   removeListeners(count: number): void;
   setup(config: UnsafeObject): Promise<void>;
+  onEvent(eventType: string, eventProperties: UnsafeObject | null): Promise<void>;
+  setUserProperties(userProperties: UnsafeObject): Promise<void>;
   // The RN SDK drives session identity through customSessionId only; the numeric
   // session id is mapped onto this (as a string) in the JS layer.
   setCustomSessionId(customSessionId: string): Promise<void>;

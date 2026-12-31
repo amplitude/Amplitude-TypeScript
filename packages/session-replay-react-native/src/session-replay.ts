@@ -1,6 +1,7 @@
 // @refresh reset
 
-import { NativeEventEmitter, type EmitterSubscription } from 'react-native';
+import type { Event } from '@amplitude/analytics-types';
+import { NativeEventEmitter, Platform, type EmitterSubscription } from 'react-native';
 import { NativeSessionReplay, type NativeSessionReplayConfig } from './native-module';
 import {
   DEFAULT_QUALITY,
@@ -61,6 +62,7 @@ function normalizeConfig(config: SessionReplayConfig): SessionReplayConfigIntern
 
 let isInitialized = false;
 let hasReportedRecordLogFailure = false;
+let hasReportedTargetingFailure = false;
 let logger = createSessionReplayLogger();
 
 // Only canonical integers (no sign prefix, leading zeros, whitespace or hex)
@@ -143,9 +145,56 @@ export async function init(config: SessionReplayConfig): Promise<void> {
     logger.log('SessionReplay initialized');
     isInitialized = true;
     hasReportedRecordLogFailure = false;
+    hasReportedTargetingFailure = false;
   } catch (error) {
     logger.error('Error initializing SessionReplay', error);
   }
+}
+
+// The legacy React Native bridge deep-freezes arguments in development.
+export function copyTargetingProperties(properties: unknown): Record<string, unknown> | null {
+  try {
+    const copy: unknown = properties ? JSON.parse(JSON.stringify(properties)) : null;
+    return copy !== null && typeof copy === 'object' && !Array.isArray(copy) ? (copy as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function forwardTargetingData(forward: () => Promise<void>): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  if (!isInitialized) {
+    logger.warn('SessionReplay is not initialized');
+    return;
+  }
+  try {
+    await forward();
+  } catch (error) {
+    if (hasReportedTargetingFailure) return;
+    hasReportedTargetingFailure = true;
+    try {
+      logger.error('Could not forward data to Session Replay targeting.', error);
+    } catch {
+      // A throwing logger must not interrupt event processing.
+    }
+  }
+}
+
+/** Evaluates each current-session event for Android Targeted Replay Capture. */
+export async function onEvent(event: Pick<Event, 'event_type' | 'event_properties'>): Promise<void> {
+  await forwardTargetingData(async () => {
+    const eventType = event.event_type;
+    if (typeof eventType !== 'string') return;
+    await NativeSessionReplay.onEvent(eventType, copyTargetingProperties(event.event_properties));
+  });
+}
+
+/** Replaces Android targeting user properties. Seed them after `init()`, before setting the initial session ID. */
+export async function setUserProperties(userProperties: Record<string, unknown>): Promise<void> {
+  await forwardTargetingData(async () => {
+    const properties = copyTargetingProperties(userProperties);
+    if (properties) await NativeSessionReplay.setUserProperties(properties);
+  });
 }
 
 /**

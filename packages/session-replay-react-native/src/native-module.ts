@@ -1,3 +1,4 @@
+import type { Event } from '@amplitude/analytics-types';
 import { Platform } from 'react-native';
 import SessionReplaySpec from './specs/NativeAmpSessionReplay';
 
@@ -112,6 +113,9 @@ export interface NativeSessionReplaySpec {
    * @param config - Configuration object containing all necessary parameters for setup
    */
   setup(config: NativeSessionReplayConfig): Promise<void>;
+
+  onEvent(eventType: string, eventProperties: NonNullable<Event['event_properties']> | null): Promise<void>;
+  setUserProperties(userProperties: Record<string, unknown>): Promise<void>;
 
   /**
    * Starts session replay recording.

@@ -28,6 +28,21 @@ await add(new SessionReplayPlugin(config)).promise;
 
 ```
 
+### SDK diagnostics (Android)
+
+Session Replay sends diagnostics about the SDK itself, such as errors and performance,
+to Amplitude. There is no option to turn this off in React Native.
+
+### Targeted Replay Capture (Android)
+
+When a targeting rule applies, it replaces the sample rate. The Amplitude
+Analytics plugin automatically forwards events and user properties so Session
+Replay can evaluate the rule.
+
+Targeting applies `set`, `unset`, and `clearAll` to user properties identified
+since app launch, ignoring `setOnce`, `add`, `append`, and other Identify
+operations. Call `identify()` on each launch if a rule depends on a user property.
+
 ## Recording status
 
 `isRecording()` returns a `Promise<boolean>`. Await it to check whether native Replay

@@ -3,8 +3,16 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
-import type { EnrichmentPlugin, Event, ReactNativeClient, ReactNativeConfig } from '@amplitude/analytics-core';
-import { NativeEventEmitter, EmitterSubscription, NativeModule } from 'react-native';
+import {
+  type AnalyticsIdentity,
+  type EnrichmentPlugin,
+  type Event,
+  type IdentifyUserProperties,
+  type ReactNativeClient,
+  type ReactNativeConfig,
+  IdentifyOperation,
+} from '@amplitude/analytics-core';
+import { NativeEventEmitter, EmitterSubscription, NativeModule, Platform } from 'react-native';
 
 import { PluginSessionReplayReactNative } from './native-module';
 import { VERSION } from './version';
@@ -42,6 +50,16 @@ function resolveQuality(quality: unknown): QualityProfile {
   return DEFAULT_QUALITY;
 }
 
+// The legacy React Native bridge deep-freezes arguments in development.
+function copyTargetingProperties(properties: unknown): Record<string, unknown> | null {
+  try {
+    const copy: unknown = properties ? JSON.parse(JSON.stringify(properties)) : null;
+    return copy !== null && typeof copy === 'object' && !Array.isArray(copy) ? (copy as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, ReactNativeConfig> {
   name = '@amplitude/plugin-session-replay-react-native';
   type = 'enrichment' as const;
@@ -51,6 +69,10 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
   config: ReactNativeConfig;
   isInitialized = false;
   private hasReportedRecordLogFailure = false;
+  private hasReportedTargetingFailure = false;
+  private userProperties?: Record<string, unknown>;
+  private needsInitialSession = false;
+  private pendingEvent = Promise.resolve();
 
   sessionReplayConfig: ResolvedSessionReplayConfig;
 
@@ -62,7 +84,7 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
     console.log('Initializing SessionReplayPlugin with config: ', this.sessionReplayConfig);
   }
 
-  async setup(config: ReactNativeConfig, _: ReactNativeClient): Promise<void> {
+  async setup(config: ReactNativeConfig, client: ReactNativeClient): Promise<void> {
     this.config = config;
     console.log(`Installing @amplitude/plugin-session-replay-react-native, version ${VERSION}.`);
     // `apiKey`, `deviceId`, `sessionId`, and `serverZone` are sourced from the
@@ -75,15 +97,16 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
     const resolvedMaskLevel = this.sessionReplayConfig.privacyConfig.maskLevel ?? 'medium';
     // `quality` is validated before it crosses the bridge too. iOS only.
     const resolvedQuality = resolveQuality(this.sessionReplayConfig.quality);
+    const android = Platform.OS === 'android';
     await PluginSessionReplayReactNative.setup(
       config.apiKey,
       config.deviceId,
-      config.sessionId,
+      android ? -1 : config.sessionId,
       config.serverZone,
       this.sessionReplayConfig.sampleRate,
       this.sessionReplayConfig.enableRemoteConfig,
       this.sessionReplayConfig.logLevel,
-      this.sessionReplayConfig.autoStart,
+      !android && this.sessionReplayConfig.autoStart,
       // TODO(SDKRN-15): Migrate native bridge to accept the full privacyConfig object instead of a flat maskLevel string.
       resolvedMaskLevel,
       this.sessionReplayConfig.recordLogOptions,
@@ -91,9 +114,63 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
     );
     this.isInitialized = true;
     this.hasReportedRecordLogFailure = false;
+    this.hasReportedTargetingFailure = false;
+    if (android) {
+      const analytics = client as ReactNativeClient & { isReady?: boolean; getIdentity?(): AnalyticsIdentity };
+      const properties = analytics.getIdentity?.()?.userProperties;
+      // Before Analytics is ready, this snapshot can include Identify calls still in the event queue.
+      this.needsInitialSession = analytics.isReady === false && properties !== undefined;
+      this.userProperties = this.needsInitialSession ? undefined : copyTargetingProperties(properties) ?? undefined;
+      // A valid session ID can latch a targeting match even before capture starts.
+      if (this.userProperties) await this.forwardUserProperties();
+      if (!this.needsInitialSession && config.sessionId) {
+        await PluginSessionReplayReactNative.setSessionId(config.sessionId);
+      }
+      if (this.sessionReplayConfig.autoStart) await this.start();
+    }
   }
 
-  async execute(event: Event): Promise<Event | null> {
+  private async forwardUserProperties(event?: Event): Promise<void> {
+    await this.forwardTargetingData(async () => {
+      let properties = this.userProperties;
+      if (event) {
+        if (!event.user_properties) return;
+        const { $set, $unset, ...changes } = event.user_properties as IdentifyUserProperties & Record<string, unknown>;
+        const updated = '$clearAll' in changes ? {} : { ...this.userProperties };
+        for (const key of Object.keys($unset ?? {})) delete updated[key];
+        for (const operation of Object.values(IdentifyOperation)) delete changes[operation];
+        properties = copyTargetingProperties({ ...updated, ...$set, ...changes }) ?? undefined;
+      }
+      if (!properties) return;
+      this.userProperties = properties;
+      await PluginSessionReplayReactNative.setUserProperties(properties);
+    });
+  }
+
+  private async forwardTargetingData(forward: () => Promise<void>): Promise<void> {
+    if (Platform.OS !== 'android') return;
+    try {
+      await forward();
+    } catch (error) {
+      if (this.hasReportedTargetingFailure) return;
+      this.hasReportedTargetingFailure = true;
+      try {
+        console.error('Could not forward data to Session Replay targeting.', error);
+      } catch {
+        // A throwing console override must not interrupt event processing.
+      }
+    }
+  }
+
+  execute(event: Event): Promise<Event | null> {
+    if (Platform.OS !== 'android') return this.enrich(event);
+    // Analytics flush can execute enrichment for several events concurrently.
+    const next = this.pendingEvent.then(() => this.enrich(event)).catch(() => event);
+    this.pendingEvent = next.then(() => undefined);
+    return next;
+  }
+
+  private async enrich(event: Event): Promise<Event | null> {
     if (!this.isInitialized) {
       return Promise.resolve(event);
     }
@@ -101,12 +178,34 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
     // On event, synchronize the session id to the what's on the browserConfig (source of truth)
     // Choosing not to read from event object here, concerned about offline/delayed events messing up the state stored
     // in SR.
-    if (this.config.sessionId && this.config.sessionId !== (await PluginSessionReplayReactNative.getSessionId())) {
-      await PluginSessionReplayReactNative.setSessionId(this.config.sessionId);
+    const sessionId = this.config.sessionId;
+    const isCurrentSession = sessionId && sessionId === event.session_id;
+    const android = Platform.OS === 'android';
+    const updatesUserProperties = android && Boolean(event.user_properties);
+    const shouldSyncSession = sessionId && (!android || isCurrentSession || this.needsInitialSession);
+    const replaySessionId = shouldSyncSession ? await PluginSessionReplayReactNative.getSessionId() : sessionId;
+    const newSessionId = sessionId && replaySessionId !== sessionId ? sessionId : undefined;
+    // Applying properties or activating a session can latch a match. Seed while neither session is active.
+    if (newSessionId && (newSessionId === -1 || (updatesUserProperties && replaySessionId !== -1))) {
+      await PluginSessionReplayReactNative.setSessionId(-1);
+    }
+    try {
+      // The identity hook runs before queued events. Apply user properties in event order instead.
+      if (updatesUserProperties) await this.forwardUserProperties(event);
+    } finally {
+      if (newSessionId && newSessionId !== -1) await PluginSessionReplayReactNative.setSessionId(newSessionId);
+      if (shouldSyncSession && sessionId !== -1) this.needsInitialSession = false;
+    }
+    if (isCurrentSession && sessionId !== -1 && event.event_type !== '$identify') {
+      await this.forwardTargetingData(async () => {
+        const eventType = event.event_type;
+        if (typeof eventType !== 'string') return;
+        await PluginSessionReplayReactNative.onEvent(eventType, copyTargetingProperties(event.event_properties));
+      });
     }
     // Treating config.sessionId as source of truth, if the event's session id doesn't match, the
     // event is not of the current session (offline/late events). In that case, don't tag the events
-    if (this.config.sessionId && this.config.sessionId === event.session_id) {
+    if (isCurrentSession) {
       const sessionRecordingProperties = await PluginSessionReplayReactNative.getSessionReplayProperties();
       event.event_properties = {
         ...event.event_properties,
@@ -137,6 +236,8 @@ export class SessionReplayPlugin implements EnrichmentPlugin<ReactNativeClient, 
 
     // @ts-ignore
     this.config = null;
+    this.userProperties = undefined;
+    this.needsInitialSession = false;
     this.isInitialized = false;
   }
 

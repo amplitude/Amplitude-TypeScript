@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import com.amplitude.common.Logger
 import com.amplitude.common.android.LogcatLogger
 import com.amplitude.core.ServerZone
+import com.amplitude.core.events.BaseEvent
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
@@ -118,7 +119,7 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
 
   @ReactMethod
   fun isRecording(promise: Promise) {
-    promise.resolve(!invalidated && recordingRequested && ::sessionReplay.isInitialized && sessionReplay.shouldRecord())
+    promise.resolve(!invalidated && recordingRequested && ::sessionReplay.isInitialized && sessionReplay.isRecording())
   }
 
   @ReactMethod
@@ -143,6 +144,33 @@ class PluginSessionReplayReactNativeModule(private val reactContext: ReactApplic
   @ReactMethod
   fun getSessionId(promise: Promise) {
     promise.resolve(sessionReplay.getSessionId().toDouble())
+  }
+
+  @ReactMethod
+  fun onEvent(eventType: String, eventProperties: ReadableMap?, promise: Promise) = synchronized(lifecycleLock) {
+    try {
+      if (!invalidated && ::sessionReplay.isInitialized) {
+        sessionReplay.onEvent(BaseEvent().also { event ->
+          event.eventType = eventType
+          event.eventProperties = eventProperties?.toHashMap()?.toMutableMap<String, Any?>()
+        })
+      }
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("ON_EVENT_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun setUserProperties(userProperties: ReadableMap, promise: Promise) = synchronized(lifecycleLock) {
+    try {
+      if (!invalidated && ::sessionReplay.isInitialized) {
+        sessionReplay.setUserProperties(userProperties.toHashMap())
+      }
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("SET_USER_PROPERTIES_ERROR", e.message, e)
+    }
   }
 
   @ReactMethod

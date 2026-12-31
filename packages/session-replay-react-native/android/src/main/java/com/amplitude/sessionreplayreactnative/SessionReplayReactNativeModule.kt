@@ -8,6 +8,7 @@ import com.amplitude.android.sessionreplay.config.RecordLogOptions
 import com.amplitude.common.Logger
 import com.amplitude.common.android.LogcatLogger
 import com.amplitude.core.ServerZone
+import com.amplitude.core.events.BaseEvent
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.Promise
@@ -31,6 +32,7 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
     val optOut: Boolean,
     val maskLevel: MaskLevel,
     val recordLogOptions: RecordLogOptions,
+    val userProperties: Map<String, Any?> = emptyMap(),
   )
 
   // Never hold the UI-event state monitor while calling into the SDK.
@@ -45,7 +47,7 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
 
   @ReactMethod
   override fun isRecording(promise: Promise) {
-    promise.resolve(!invalidated && shouldStart && sessionReplay?.shouldRecord() == true)
+    promise.resolve(!invalidated && shouldStart && sessionReplay?.isRecording() == true)
   }
 
   @ReactMethod
@@ -144,6 +146,33 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject("SETUP_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  override fun onEvent(eventType: String, eventProperties: ReadableMap?, promise: Promise) = synchronized(lifecycleLock) {
+    try {
+      sessionReplay?.onEvent(BaseEvent().also { event ->
+        event.eventType = eventType
+        event.eventProperties = eventProperties?.toHashMap()?.toMutableMap<String, Any?>()
+      })
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("ON_EVENT_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  override fun setUserProperties(userProperties: ReadableMap, promise: Promise) = synchronized(lifecycleLock) {
+    try {
+      nativeConfig?.let { config ->
+        val properties = userProperties.toHashMap()
+        nativeConfig = config.copy(userProperties = properties)
+        sessionReplay?.setUserProperties(properties)
+      }
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.reject("SET_USER_PROPERTIES_ERROR", e.message, e)
     }
   }
 
@@ -314,6 +343,8 @@ class SessionReplayReactNativeModule(private val reactContext: ReactApplicationC
       uiChangeCallback = { emitUiChange(receiver) },
       recordLogOptions = config.recordLogOptions,
     )
+    // Changing the session ID evaluates targeting with the current properties.
+    sessionReplay.setUserProperties(config.userProperties)
     sessionReplay.setCustomSessionId(config.customSessionId)
     return sessionReplay
   }
