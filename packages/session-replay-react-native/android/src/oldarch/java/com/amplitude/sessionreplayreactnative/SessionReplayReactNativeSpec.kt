@@ -13,6 +13,8 @@ abstract class SessionReplayReactNativeSpec(reactContext: ReactApplicationContex
   abstract fun addListener(eventName: String)
   abstract fun removeListeners(count: Double)
   abstract fun setup(config: ReadableMap, promise: Promise)
+  abstract fun onEvent(eventType: String, eventProperties: ReadableMap?, promise: Promise)
+  abstract fun setUserProperties(userProperties: ReadableMap, promise: Promise)
   abstract fun setCustomSessionId(customSessionId: String, promise: Promise)
   abstract fun getCustomSessionId(promise: Promise)
   abstract fun setDeviceId(deviceId: String?, promise: Promise)

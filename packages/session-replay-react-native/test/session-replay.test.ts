@@ -114,6 +114,27 @@ describe('Session Replay Integration Tests', () => {
     expect(nativeModule.teardown).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { platform: 'android', expectedWarnings: [['SessionReplay is not initialized']] },
+    { platform: 'ios', expectedWarnings: [] },
+  ] as const)('skips native targeting before initialization on $platform', async ({ platform, expectedWarnings }) => {
+    const { Platform, NativeModules } = require('react-native') as typeof import('./__mocks__/react-native');
+    Platform.OS = platform;
+    const { onEvent, setUserProperties } = require('../src/index') as typeof import('../src/index');
+    const { createSessionReplayLogger } = require('./utils/logger') as typeof import('./utils/logger');
+    const { warn } = createSessionReplayLogger();
+
+    await onEvent({ event_type: 'Checkout' });
+    expect(warn.mock.calls).toEqual(expectedWarnings);
+
+    warn.mockClear();
+    await setUserProperties({ plan: 'paid' });
+    expect(warn.mock.calls).toEqual(expectedWarnings);
+
+    expect(NativeModules.AMPNativeSessionReplay.onEvent).not.toHaveBeenCalled();
+    expect(NativeModules.AMPNativeSessionReplay.setUserProperties).not.toHaveBeenCalled();
+  });
+
   // These tests cover the resolution chain in `nativeConfig()` for the
   // deprecated top-level `maskLevel` field alongside `privacyConfig.maskLevel`.
   // `init()` keeps `isInitialized` in module scope, so each test uses

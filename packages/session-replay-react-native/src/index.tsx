@@ -1,5 +1,7 @@
 export {
   init,
+  onEvent,
+  setUserProperties,
   setSessionId,
   getSessionId,
   flush,

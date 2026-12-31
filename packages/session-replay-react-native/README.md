@@ -44,6 +44,29 @@ Session Replay does not capture anything until a valid session id is set — a
 positive number or a non-empty string. Until then the SDK stays configured but
 idle, even after `start()`.
 
+### SDK diagnostics (Android)
+
+Session Replay sends diagnostics about the SDK itself, such as errors and performance,
+to Amplitude. There is no option to turn this off in React Native.
+
+### Targeted Replay Capture (Android)
+
+When a targeting rule applies, it replaces the sample rate. Forward each event
+in the current session with `onEvent()` so Session Replay can evaluate the rule.
+Set known user properties after `init()` and before assigning a session ID so
+the first rule evaluation uses them. Pass the complete property set each time it changes.
+
+```js
+import { init, onEvent, setSessionId, setUserProperties, start } from '@amplitude/session-replay-react-native';
+
+await init({ apiKey: 'YOUR_API_KEY' });
+await setUserProperties({ plan: 'paid', seats: 2 });
+await setSessionId(Date.now());
+await start();
+
+await onEvent({ event_type: 'Checkout', event_properties: { items: 5 } });
+```
+
 ### Capture quality (iOS only)
 
 `quality` sets how much the iOS SDK captures. Lower profiles capture fewer

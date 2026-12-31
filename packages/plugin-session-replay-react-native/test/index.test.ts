@@ -1,15 +1,29 @@
-import { LogLevel } from '@amplitude/analytics-core';
-import { DeviceEventEmitter } from 'react-native';
+import {
+  AmplitudeCore,
+  Identify,
+  Logger,
+  LogLevel,
+  type Plugin,
+  type ReactNativeConfig,
+} from '@amplitude/analytics-core';
+import { DeviceEventEmitter, Platform } from 'react-native';
 
 const nativeSetupMock = jest.fn((..._args: unknown[]) => Promise.resolve());
 const nativeRecordLogMock = jest.fn((..._args: unknown[]) => undefined);
+const nativeOnEventMock = jest.fn<Promise<void>, [string, Record<string, unknown> | null]>();
+const nativeSetUserPropertiesMock = jest.fn<Promise<void>, [Record<string, unknown>]>();
+const nativeSetSessionIdMock = jest.fn(() => Promise.resolve());
+const nativeGetSessionIdMock = jest.fn(() => Promise.resolve(0));
+const nativeGetReplayPropertiesMock = jest.fn<Promise<Record<string, unknown>>, []>();
 
 jest.mock('../src/native-module', () => ({
   PluginSessionReplayReactNative: {
     setup: nativeSetupMock,
-    setSessionId: jest.fn(() => Promise.resolve()),
-    getSessionId: jest.fn(() => Promise.resolve(0)),
-    getSessionReplayProperties: jest.fn(() => Promise.resolve({})),
+    setSessionId: nativeSetSessionIdMock,
+    getSessionId: nativeGetSessionIdMock,
+    getSessionReplayProperties: nativeGetReplayPropertiesMock,
+    onEvent: nativeOnEventMock,
+    setUserProperties: nativeSetUserPropertiesMock,
     start: jest.fn(() => Promise.resolve()),
     stop: jest.fn(() => Promise.resolve()),
     teardown: jest.fn(() => Promise.resolve()),
@@ -19,8 +33,15 @@ jest.mock('../src/native-module', () => ({
   },
 }));
 
+import { PluginSessionReplayReactNative } from '../src/native-module';
 import { getDefaultConfig } from '../src/session-replay-config';
 import { SessionReplayPlugin, addUiChangeListener } from '../src/session-replay';
+
+function deepFreeze(value: unknown): void {
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  Object.values(value).forEach(deepFreeze);
+}
 
 describe('UI change listeners', () => {
   it('delivers repeated native changes and unsubscribes listeners independently', () => {
@@ -224,6 +245,387 @@ describe('SessionReplayPlugin.recordLog', () => {
     await plugin.teardown();
     plugin.recordLog('error', 'boom');
     expect(nativeRecordLogMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionReplayPlugin Targeted Replay Capture', () => {
+  const config = { apiKey: 'test-api-key', deviceId: 'test-device', sessionId: 12345, serverZone: 'US' as const };
+  const client = { getIdentity: () => ({ userProperties: { plan: 'free', seats: 1 } }) };
+  const checkoutEvent = () => ({
+    event_type: 'Checkout',
+    session_id: config.sessionId,
+    event_properties: { items: 5 },
+  });
+
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    nativeOnEventMock.mockReset().mockImplementation((_eventType, eventProperties) => {
+      deepFreeze(eventProperties);
+      return Promise.resolve();
+    });
+    nativeSetUserPropertiesMock.mockReset().mockImplementation((userProperties) => {
+      deepFreeze(userProperties);
+      return Promise.resolve();
+    });
+    nativeSetSessionIdMock.mockClear();
+    nativeGetReplayPropertiesMock.mockReset().mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Object.assign(PluginSessionReplayReactNative, {
+      onEvent: nativeOnEventMock,
+      setUserProperties: nativeSetUserPropertiesMock,
+    });
+  });
+
+  it('syncs the session and waits for targeting before tagging the matching event', async () => {
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, client as never);
+    nativeOnEventMock.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      nativeGetReplayPropertiesMock.mockResolvedValueOnce({ '[Amplitude] Session Replay ID': 'test-device/12345' });
+    });
+
+    await expect(plugin.execute(checkoutEvent())).resolves.toMatchObject({
+      event_properties: { items: 5, '[Amplitude] Session Replay ID': 'test-device/12345' },
+    });
+    expect(nativeSetSessionIdMock).toHaveBeenCalledWith(12345);
+    expect(nativeSetSessionIdMock.mock.invocationCallOrder[0]).toBeLessThan(
+      nativeOnEventMock.mock.invocationCallOrder[0],
+    );
+    expect(nativeOnEventMock).toHaveBeenCalledWith('Checkout', { items: 5 });
+  });
+
+  it('skips targeting and tagging for events from another session', async () => {
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, client as never);
+    const event = { ...checkoutEvent(), session_id: 111 };
+
+    await expect(plugin.execute(event)).resolves.toBe(event);
+    expect(nativeOnEventMock).not.toHaveBeenCalled();
+    expect(nativeGetReplayPropertiesMock).not.toHaveBeenCalled();
+  });
+
+  it('seeds user properties at setup and applies Identify operations to the complete set', async () => {
+    const userProperties = { plan: 'free', preferences: { theme: 'light' } };
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, { getIdentity: () => ({ userProperties }) } as never);
+    userProperties.plan = 'paid';
+    userProperties.preferences.theme = 'dark';
+    await plugin.execute({
+      event_type: '$identify',
+      session_id: config.sessionId,
+      user_properties: { $set: { plan: 'paid' }, $unset: { preferences: '-' }, $setOnce: { ignored: true }, seats: 1 },
+    });
+    await plugin.execute({
+      event_type: '$identify',
+      session_id: config.sessionId,
+      user_properties: { $clearAll: '-' },
+    });
+
+    expect(nativeSetUserPropertiesMock).toHaveBeenCalledTimes(3);
+    expect(nativeSetUserPropertiesMock).toHaveBeenNthCalledWith(1, { plan: 'free', preferences: { theme: 'light' } });
+    expect(nativeSetUserPropertiesMock).toHaveBeenNthCalledWith(2, { plan: 'paid', seats: 1 });
+    expect(nativeSetUserPropertiesMock).toHaveBeenNthCalledWith(3, {});
+    expect(userProperties.preferences.theme).toBe('dark');
+    expect(nativeOnEventMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps targeting properties unchanged when callers mutate nested values after forwarding', async () => {
+    const preferences = { theme: 'light' };
+    const subscription = { plan: 'free' };
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, { getIdentity: () => ({ userProperties: { preferences } }) } as never);
+    preferences.theme = 'dark';
+    const identify = (properties: Record<string, unknown>) =>
+      plugin.execute({ event_type: '$identify', session_id: config.sessionId, user_properties: { $set: properties } });
+
+    await identify({ subscription });
+    subscription.plan = 'paid';
+    await identify({ seats: 1 });
+
+    expect(nativeSetUserPropertiesMock).toHaveBeenLastCalledWith({
+      preferences: { theme: 'light' },
+      subscription: { plan: 'free' },
+      seats: 1,
+    });
+  });
+
+  it('processes queued tracks and Identify in order during analytics flush', async () => {
+    const analytics = new AmplitudeCore();
+    const loggerProvider = new Logger();
+    loggerProvider.enable(LogLevel.None);
+    const analyticsConfig = { ...config, loggerProvider } as unknown as ReactNativeConfig;
+    analytics.config = analyticsConfig;
+    analytics.timeline.loggerProvider = loggerProvider;
+    analytics.isReady = true;
+    await analytics.add(new SessionReplayPlugin() as Plugin).promise;
+
+    const before = analytics.track('Before', undefined, { session_id: config.sessionId });
+    const identify = analytics.identify(new Identify().set('plan', 'paid'), { session_id: config.sessionId });
+    const after = analytics.track('After', undefined, { session_id: config.sessionId });
+    await analytics.flush().promise;
+    await Promise.all([before.promise, identify.promise, after.promise]);
+
+    expect(nativeOnEventMock.mock.calls).toEqual([
+      ['Before', null],
+      ['After', null],
+    ]);
+    const [beforeOrder, afterOrder] = nativeOnEventMock.mock.invocationCallOrder;
+    const [identifyOrder] = nativeSetUserPropertiesMock.mock.invocationCallOrder;
+    expect(beforeOrder).toBeLessThan(identifyOrder);
+    expect(identifyOrder).toBeLessThan(afterOrder);
+    expect(nativeSetUserPropertiesMock).toHaveBeenCalledWith({ plan: 'paid' });
+  });
+
+  it('does not seed properties from an Identify queued after a track before Analytics is ready', async () => {
+    const analytics = new AmplitudeCore();
+    Object.assign(analytics, { getIdentity: () => ({ userProperties: analytics.userProperties }) });
+    const loggerProvider = new Logger();
+    loggerProvider.enable(LogLevel.None);
+    const analyticsConfig = { ...config, loggerProvider } as unknown as ReactNativeConfig;
+    analytics.config = analyticsConfig;
+    analytics.timeline.loggerProvider = loggerProvider;
+    nativeGetSessionIdMock.mockResolvedValueOnce(-1).mockResolvedValueOnce(config.sessionId);
+
+    const before = analytics.track('Checkout', undefined, { session_id: config.sessionId });
+    const identify = analytics.identify(new Identify().set('plan', 'paid'), { session_id: config.sessionId });
+    await analytics.timeline.register(new SessionReplayPlugin() as Plugin, analyticsConfig);
+
+    expect(nativeSetUserPropertiesMock).not.toHaveBeenCalled();
+    expect(nativeSetSessionIdMock).not.toHaveBeenCalled();
+
+    analytics.isReady = true;
+    await analytics.runQueuedFunctions('dispatchQ');
+    await Promise.all([before.promise, identify.promise]);
+
+    expect(nativeSetSessionIdMock.mock.calls).toEqual([[config.sessionId]]);
+    expect(nativeSetUserPropertiesMock.mock.calls).toEqual([[{ plan: 'paid' }]]);
+    expect(nativeOnEventMock).toHaveBeenCalledWith('Checkout', null);
+    expect(nativeOnEventMock.mock.invocationCallOrder[0]).toBeLessThan(
+      nativeSetUserPropertiesMock.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('activates the deferred session when the first event is outside it without targeting or tagging the event', async () => {
+    const plugin = new SessionReplayPlugin();
+    const analyticsConfig = { ...config };
+    await plugin.setup(
+      analyticsConfig as never,
+      { isReady: false, getIdentity: () => ({ userProperties: {} }) } as never,
+    );
+    nativeGetSessionIdMock.mockResolvedValueOnce(-1);
+    const event = { ...checkoutEvent(), session_id: -1 };
+
+    await expect(plugin.execute(event)).resolves.toBe(event);
+    analyticsConfig.sessionId += 1;
+    await plugin.execute(event);
+
+    expect(nativeSetSessionIdMock.mock.calls).toEqual([[config.sessionId]]);
+    expect(nativeOnEventMock).not.toHaveBeenCalled();
+    expect(nativeGetReplayPropertiesMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: 'an Identify', eventType: '$identify', rejects: false },
+    { label: 'a track with user properties', eventType: 'Checkout', rejects: false },
+    { label: 'a rejected user property update', eventType: '$identify', rejects: true },
+  ])('activates a new session after $label', async ({ eventType, rejects }) => {
+    const plugin = new SessionReplayPlugin();
+    const analyticsConfig = { ...config };
+    await plugin.setup(analyticsConfig as never, client as never);
+    nativeSetUserPropertiesMock.mockClear();
+    nativeSetSessionIdMock.mockClear();
+    nativeGetSessionIdMock.mockResolvedValueOnce(config.sessionId);
+    if (rejects) {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      nativeSetUserPropertiesMock.mockRejectedValueOnce(new Error('forwarding failed'));
+    }
+    analyticsConfig.sessionId += 1;
+
+    await plugin.execute({
+      event_type: eventType,
+      session_id: analyticsConfig.sessionId,
+      user_properties: { $set: { plan: 'paid' } },
+    });
+
+    expect(nativeSetSessionIdMock.mock.calls).toEqual([[-1], [analyticsConfig.sessionId]]);
+    const [clearOrder, activateOrder] = nativeSetSessionIdMock.mock.invocationCallOrder;
+    const [propertiesOrder] = nativeSetUserPropertiesMock.mock.invocationCallOrder;
+    expect(clearOrder).toBeLessThan(propertiesOrder);
+    expect(propertiesOrder).toBeLessThan(activateOrder);
+    expect(nativeSetUserPropertiesMock).toHaveBeenCalledWith({ plan: 'paid', seats: 1 });
+    expect(nativeOnEventMock.mock.calls).toEqual(eventType === 'Checkout' ? [[eventType, null]] : []);
+    expect(nativeOnEventMock.mock.invocationCallOrder.every((order) => activateOrder < order)).toBe(true);
+    expect(nativeGetReplayPropertiesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a queued Identify before a later session starts evaluating', async () => {
+    const plugin = new SessionReplayPlugin();
+    const analyticsConfig = { ...config };
+    await plugin.setup(
+      analyticsConfig as never,
+      { getIdentity: () => ({ userProperties: { plan: 'paid' } }) } as never,
+    );
+    nativeSetUserPropertiesMock.mockClear();
+    nativeSetSessionIdMock.mockClear();
+    analyticsConfig.sessionId += 1;
+
+    await plugin.execute(checkoutEvent());
+    await plugin.execute({
+      event_type: '$identify',
+      session_id: config.sessionId,
+      user_properties: { $set: { plan: 'free' } },
+    });
+    expect(nativeSetSessionIdMock).not.toHaveBeenCalled();
+    expect(nativeOnEventMock).not.toHaveBeenCalled();
+    await plugin.execute({ ...checkoutEvent(), session_id: analyticsConfig.sessionId });
+
+    expect(nativeSetUserPropertiesMock).toHaveBeenCalledWith({ plan: 'free' });
+    expect(nativeSetUserPropertiesMock.mock.invocationCallOrder[0]).toBeLessThan(
+      nativeSetSessionIdMock.mock.invocationCallOrder[0],
+    );
+    expect(nativeSetSessionIdMock).toHaveBeenCalledWith(analyticsConfig.sessionId);
+  });
+
+  it('seeds properties identified during setup before activating the latest session and starting', async () => {
+    let userProperties = { plan: 'free' };
+    const analyticsConfig = { ...config };
+    nativeSetupMock.mockImplementationOnce(() => {
+      userProperties = { plan: 'paid' };
+      analyticsConfig.sessionId += 1;
+      return Promise.resolve();
+    });
+    let propertiesApplied = false;
+    nativeSetUserPropertiesMock.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      propertiesApplied = true;
+    });
+    nativeSetSessionIdMock.mockImplementationOnce(() => {
+      expect(propertiesApplied).toBe(true);
+      return Promise.resolve();
+    });
+    const start = jest.spyOn(PluginSessionReplayReactNative, 'start').mockClear();
+    const plugin = new SessionReplayPlugin();
+
+    await plugin.setup(analyticsConfig as never, { getIdentity: () => ({ userProperties }) } as never);
+
+    const setupArgs = nativeSetupMock.mock.lastCall;
+    expect(setupArgs?.[2]).toBe(-1);
+    expect(setupArgs?.[7]).toBe(false);
+    expect(nativeSetUserPropertiesMock.mock.calls).toEqual([[{ plan: 'paid' }]]);
+    expect(nativeSetSessionIdMock).toHaveBeenCalledWith(analyticsConfig.sessionId);
+    expect(nativeSetSessionIdMock.mock.invocationCallOrder[0]).toBeLessThan(start.mock.invocationCallOrder[0]);
+  });
+
+  it('forwards JSON event properties while keeping the original properties mutable', async () => {
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, client as never);
+    const eventProperties = {
+      items: [5],
+      checkoutTime: new Date('2026-01-01T00:00:00Z'),
+      optional: undefined,
+      callback: () => undefined,
+      total: NaN,
+    };
+    const event = { ...checkoutEvent(), event_properties: eventProperties };
+
+    await expect(plugin.execute(event)).resolves.toBe(event);
+    eventProperties.total = 10;
+    eventProperties.items.push(6);
+
+    expect(nativeOnEventMock.mock.calls).toStrictEqual([
+      ['Checkout', { items: [5], checkoutTime: '2026-01-01T00:00:00.000Z', total: null }],
+    ]);
+    expect(event.event_properties.items).toEqual([5, 6]);
+  });
+
+  it.each([
+    ['array', [5]],
+    ['string', 'paid'],
+    ['number', 5],
+    ['null', null],
+    ['undefined', undefined],
+  ])('targets by name and skips user properties when toJSON returns %s', async (_type, value) => {
+    const plugin = new SessionReplayPlugin();
+    const properties = { items: 5, toJSON: () => value };
+    const event = { ...checkoutEvent(), event_properties: properties };
+
+    await plugin.setup(config as never, { getIdentity: () => ({ userProperties: properties }) } as never);
+    await expect(plugin.execute(event)).resolves.toBe(event);
+
+    expect(event.event_properties).toEqual(properties);
+    expect(nativeOnEventMock.mock.calls).toEqual([['Checkout', null]]);
+    expect(nativeSetUserPropertiesMock).not.toHaveBeenCalled();
+  });
+
+  it('still tags an event whose name is not a string', async () => {
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, client as never);
+    nativeGetReplayPropertiesMock.mockResolvedValue({ '[Amplitude] Session Replay ID': 'test-device/12345' });
+    const event = { ...checkoutEvent(), event_type: 42 as unknown as string };
+
+    await expect(plugin.execute(event)).resolves.toBe(event);
+    expect(event.event_properties).toHaveProperty(['[Amplitude] Session Replay ID'], 'test-device/12345');
+    expect(nativeOnEventMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps and tags an event with cyclic properties and targets it by name', async () => {
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, client as never);
+    nativeGetReplayPropertiesMock.mockResolvedValue({ '[Amplitude] Session Replay ID': 'test-device/12345' });
+    const cycle: { self?: unknown } = {};
+    cycle.self = cycle;
+    const event = { ...checkoutEvent(), event_properties: { items: 5, cycle } };
+
+    await expect(plugin.execute(event)).resolves.toBe(event);
+    expect(event.event_properties.cycle).toBe(cycle);
+    expect(event.event_properties).toHaveProperty(['[Amplitude] Session Replay ID'], 'test-device/12345');
+    expect(nativeOnEventMock.mock.calls).toEqual([['Checkout', null]]);
+  });
+
+  it('keeps the event and logs only once when the bridge rejects', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, client as never);
+    const error = new Error('forwarding failed');
+    nativeOnEventMock.mockRejectedValue(error);
+    const event = checkoutEvent();
+
+    await expect(plugin.execute(event)).resolves.toBe(event);
+    await expect(plugin.execute(event)).resolves.toBe(event);
+    expect(event.event_properties).toEqual({ items: 5 });
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('Session Replay targeting'), error);
+  });
+
+  it('keeps tagging events on Android binaries without targeting methods', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    Object.assign(PluginSessionReplayReactNative, { onEvent: undefined, setUserProperties: undefined });
+    nativeGetReplayPropertiesMock.mockResolvedValue({ '[Amplitude] Session Replay ID': 'test-device/12345' });
+    const plugin = new SessionReplayPlugin();
+
+    await expect(plugin.setup(config as never, client as never)).resolves.toBeUndefined();
+    await expect(plugin.execute(checkoutEvent())).resolves.toMatchObject({
+      event_properties: { items: 5, '[Amplitude] Session Replay ID': 'test-device/12345' },
+    });
+    await expect(
+      plugin.execute({ ...checkoutEvent(), event_type: '$identify', user_properties: { $set: { seats: 2 } } }),
+    ).resolves.toMatchObject({ event_type: '$identify' });
+    expect(consoleError).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips targeting calls on iOS', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const plugin = new SessionReplayPlugin();
+    await plugin.setup(config as never, client as never);
+    await plugin.execute({ ...checkoutEvent(), event_type: '$identify', user_properties: { $set: { seats: 2 } } });
+    await plugin.execute(checkoutEvent());
+
+    expect(nativeOnEventMock).not.toHaveBeenCalled();
+    expect(nativeSetUserPropertiesMock).not.toHaveBeenCalled();
+    expect(nativeGetReplayPropertiesMock).toHaveBeenCalledTimes(2);
   });
 });
 
