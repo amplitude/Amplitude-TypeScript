@@ -27,6 +27,12 @@ yarn add @amplitude/analytics-react-native
 yarn add @react-native-async-storage/async-storage
 ```
 
+### iOS: Swift Package Manager
+
+CocoaPods works as before, with no changes needed.
+
+Apps that build iOS with [React Native's Swift Package Manager support](https://reactnative.dev/blog/2026/12/09/react-native-0.89) can use this package too, because it ships `ios/Package.swift`. Every native library in the app needs a Swift package. `@react-native-async-storage/async-storage` has one from version 3.2.0. For older versions, generate it with `npx react-native spm scaffold`.
+
 ## Usage
 
 ### Initializing SDK

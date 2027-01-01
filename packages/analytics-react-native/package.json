@@ -94,6 +94,9 @@
       ]
     ]
   },
+  "swiftpmConfig": {
+    "name": "AmplitudeReactNative"
+  },
   "peerDependenciesMeta": {
     "@amplitude/plugin-session-replay-react-native": {
       "optional": true
