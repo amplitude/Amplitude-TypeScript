@@ -1,8 +1,9 @@
 import Foundation
 import React
 
+// `public` so a SwiftPM Release build exports the class to the Objective-C target that registers it.
 @objc(AmplitudeReactNative)
-class ReactNative: NSObject {
+public class ReactNative: NSObject {
 
     @objc
     static func requiresMainQueueSetup() -> Bool {

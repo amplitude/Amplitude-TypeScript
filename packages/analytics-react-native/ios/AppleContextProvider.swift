@@ -2,6 +2,7 @@
 import CoreTelephony
 #endif
 import Foundation
+import UIKit
 
 @objc public class AppleContextProvider : NSObject {
 
